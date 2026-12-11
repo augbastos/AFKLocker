@@ -38,7 +38,7 @@ namespace AFKLocker.Tests
         private static void WorkflowContract()
         {
             string workflow = Read(".github/workflows/ci.yml");
-            Assert.True(workflow.StartsWith("# CI profile: public\nname: CI\n"), "public CI profile");
+            Assert.True(workflow.StartsWith("name: CI\n"), "standard CI workflow");
             Assert.Equal("ci.yml,dependabot-automerge.yml,release.yml",
                 string.Join(",", Directory.GetFiles(Path.Combine(Root, ".github/workflows"), "*.yml")
                     .Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal)), "only the old safety workflow moves");
