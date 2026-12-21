@@ -80,7 +80,7 @@ namespace AFKLocker.Tests
 
         private static string Key(Guid scheme, Guid subgroup, Guid setting, PowerSource source)
         {
-            PowerSettingRef match = PowerSettings.All.FirstOrDefault(s =>
+            PowerSettingRef match = PowerSettings.All.Concat(new[] { PowerSettings.LowBatteryLevelDc }).FirstOrDefault(s =>
                 s.Subgroup == subgroup && s.Setting == setting && s.Source == source);
             if (match == null)
                 throw new InvalidOperationException("Test fake was asked about an unknown setting.");
@@ -89,7 +89,7 @@ namespace AFKLocker.Tests
 
         private static string NameOf(Guid subgroup, Guid setting, PowerSource source)
         {
-            PowerSettingRef match = PowerSettings.All.FirstOrDefault(s =>
+            PowerSettingRef match = PowerSettings.All.Concat(new[] { PowerSettings.LowBatteryLevelDc }).FirstOrDefault(s =>
                 s.Subgroup == subgroup && s.Setting == setting && s.Source == source);
             return match == null ? "unknown" : match.Key;
         }

@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace AFKLocker.Core
 {
@@ -29,10 +32,30 @@ namespace AFKLocker.Core
                 stream.Flush(true);   // through to disk, not just the OS cache
             }
 
-            if (File.Exists(path))
-                File.Replace(temporary, path, null);
-            else
-                File.Move(temporary, path);
+            Replace(temporary, path);
         }
+
+        /// <summary>
+        /// A single rename, so a reader or a crash finds the old file or the new
+        /// one. File.Replace takes two: for a moment there is no file at all, and
+        /// a process killed at that moment loses it. Windows refuses the rename
+        /// while anyone has the old file open, so it is tried for about a second.
+        /// </summary>
+        public static void Replace(string temporary, string path)
+        {
+            const int replaceExisting = 1, writeThrough = 8;
+            for (int attempt = 1; !MoveFileEx(temporary, path, replaceExisting | writeThrough); attempt++)
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (attempt == 20)
+                    throw new IOException(Path.GetFileName(path) + " could not be replaced: "
+                                          + new Win32Exception(error).Message);
+                Thread.Sleep(50);
+            }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool MoveFileEx(string from, string to, int flags);
     }
 }

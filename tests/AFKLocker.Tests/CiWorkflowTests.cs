@@ -9,7 +9,7 @@ namespace AFKLocker.Tests
 {
     internal static class CiWorkflowTests
     {
-        private static string Root
+        internal static string Root
         {
             get
             {
@@ -21,7 +21,7 @@ namespace AFKLocker.Tests
             }
         }
 
-        private static string Read(string path)
+        internal static string Read(string path)
         {
             return File.ReadAllText(Path.Combine(Root, path)).Replace("\r\n", "\n");
         }
@@ -42,7 +42,7 @@ namespace AFKLocker.Tests
             Assert.Equal("ci.yml,dependabot-automerge.yml,release.yml",
                 string.Join(",", Directory.GetFiles(Path.Combine(Root, ".github/workflows"), "*.yml")
                     .Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal)), "only the old safety workflow moves");
-            Assert.Equal("Safety,Build,CI passed", string.Join(",", Regex.Matches(workflow, @"^    name: (.+)$",
+            Assert.Equal("Safety,Build,Installer cycle,Portable companion (${{ matrix.name }}),CI passed", string.Join(",", Regex.Matches(workflow, @"^    name: (.+)$",
                 RegexOptions.Multiline).Cast<Match>().Select(match => match.Groups[1].Value)), "stable check names");
             Assert.True(workflow.Contains("  push:\n    branches: [main]"), "main pushes");
             Assert.True(workflow.Contains("  pull_request:\n    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review]"), "PR triggers retained");
@@ -61,8 +61,18 @@ namespace AFKLocker.Tests
             Assert.True(build.Contains("run: ./tools/Build.ps1 -Test -Installer -Iscc \"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe\""), "installer build preserved");
             foreach (string step in new[] { "Check versions agree", "Verify icon assets are reproducible", "Upload build output" })
                 Assert.True(build.Contains("name: " + step), "build step preserved: " + step);
+            string installer = Job(workflow, "installer");
+            foreach (string required in new[] {
+                "needs: build\n", "runs-on: windows-latest", "name: afklocker-build",
+                "releases/download/v0.7.0/AFKLocker-0.7.0-setup.exe",
+                "95517afae8028c135c11d58ceb28461abc82d33f9b5d1b550153bc711cf07e95",
+                "./tools/Test-Installer.ps1 -Setup $setup -PreviousSetup $previous" })
+                Assert.True(installer.Contains(required), "installer cycle: " + required);
+            Assert.False(installer.Contains("    if:"), "installer cycle is unconditional");
+            // The source folder portable/ must never be the staging folder of the Windows zip.
+            Assert.False(Regex.IsMatch(Read(".github/workflows/release.yml"), @"(-Path|README\.md) portable\b"), "release staging");
             string gate = Job(workflow, "ci-passed");
-            Assert.True(gate.Contains("needs: [safety, build]"), "gate waits for every job");
+            Assert.True(gate.Contains("needs: [safety, build, portable, installer]"), "gate waits for every job");
             Assert.True(gate.Contains("if: always()"), "gate reports failures and cancellations");
             Assert.True(gate.Contains("timeout-minutes: 1"), "bounded gate");
         }
@@ -225,13 +235,14 @@ namespace AFKLocker.Tests
 $ErrorActionPreference = 'Stop'
 foreach ($eventName in 'pull_request', 'push', 'workflow_dispatch') {
   foreach ($safety in 'success', 'failure', 'skipped', 'cancelled') {
-    foreach ($build in 'success', 'failure', 'skipped', 'cancelled') {
-      $expected = $build -eq 'success' -and ($safety -eq 'success' -or ($safety -eq 'skipped' -and $eventName -eq 'push'))
+    foreach ($pair in 'success/success/success', 'failure/success/success', 'skipped/success/success', 'cancelled/success/success', 'success/failure/success', 'success/skipped/success', 'success/cancelled/success', 'success/success/failure', 'success/success/skipped', 'success/success/cancelled') {
+      $build, $portable, $installer = $pair -split '/'
+      $expected = $pair -eq 'success/success/success' -and ($safety -eq 'success' -or ($safety -eq 'skipped' -and $eventName -eq 'push'))
       $env:EVENT_NAME = $eventName
-      $env:NEEDS_JSON = @{ safety = @{ result = $safety }; build = @{ result = $build } } | ConvertTo-Json -Compress
+      $env:NEEDS_JSON = @{ safety = @{ result = $safety }; build = @{ result = $build }; portable = @{ result = $portable }; installer = @{ result = $installer } } | ConvertTo-Json -Compress
       $passed = $true
       try { & $gate } catch { $passed = $false }
-      if ($passed -ne $expected) { throw ('Unexpected gate result: ' + $eventName + '/' + $safety + '/' + $build) }
+      if ($passed -ne $expected) { throw ('Unexpected gate result: ' + $eventName + '/' + $safety + '/' + $pair) }
     }
   }
 }");

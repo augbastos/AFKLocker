@@ -81,12 +81,14 @@ namespace AFKLocker.Setup
 
             try
             {
+                var power = new WindowsPowerConfiguration();
                 using (var form = new SetupForm(
-                    new WindowsPowerConfiguration(),
+                    power,
                     new WindowsPowerInformation(),
                     new FileBackupStore(),
                     CreateAutoLockManager(),
-                    HasFlag(args, ElevationHelper.BatteryFlag)))
+                    HasFlag(args, ElevationHelper.BatteryFlag),
+                    new TemporaryPowerMode(power, new WindowsExecutionStateController())))
                 {
                     Application.Run(form);
                 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 
@@ -87,8 +88,25 @@ namespace AFKLocker.Tests
     /// </summary>
     internal static class TestRunner
     {
+        [STAThread]
         public static int Main(string[] args)
         {
+            // Every test file lands in one folder, which goes when the run ends.
+            string temp = Path.Combine(Path.GetTempPath(), "afklocker-run-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            Environment.SetEnvironmentVariable("TMP", temp);
+            AppDomain.CurrentDomain.ProcessExit += delegate
+            {
+                // Tests that fake a crash leave a lock file open; a timer needs the second pass.
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                try { Directory.Delete(temp, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            };
+
             bool verbose = args != null && args.Any(a =>
                 string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase));
 
@@ -104,6 +122,14 @@ namespace AFKLocker.Tests
                 .OrderBy(x => x.Method.DeclaringType.Name, StringComparer.Ordinal)
                 .ThenBy(x => x.Method.Name, StringComparer.Ordinal)
                 .ToList();
+
+            // --part=2/4 runs every fourth test, so parts can run side by side.
+            string part = args == null ? null : args.FirstOrDefault(a => a.StartsWith("--part=", StringComparison.Ordinal));
+            if (part != null)
+            {
+                int[] split = part.Substring(7).Split('/').Select(int.Parse).ToArray();
+                tests = tests.Where((x, i) => i % split[1] == split[0] - 1).ToList();
+            }
 
             if (tests.Count == 0)
             {
@@ -144,7 +170,7 @@ namespace AFKLocker.Tests
             Console.WriteLine();
             if (failures.Count == 0)
             {
-                Console.WriteLine(string.Format("All tests passed ({0}ms).", stopwatch.ElapsedMilliseconds));
+                Console.WriteLine(string.Format("All {0} tests passed ({1}ms).", tests.Count, stopwatch.ElapsedMilliseconds));
                 return 0;
             }
 

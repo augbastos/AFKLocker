@@ -109,24 +109,6 @@ namespace AFKLocker.Tests
             Assert.Equal(0, locker.LockCount, "no redundant lock");
         }
 
-        [Test("After resume the next event is treated as a starting position again")]
-        private static void ResetAfterResume()
-        {
-            var locker = new FakeSessionLocker();
-            var policy = Policy(locker, new FakeSessionState());
-
-            policy.Handle(LidState.Opened);
-            policy.Handle(LidState.Closed);
-            Assert.Equal(1, locker.LockCount, "locked before suspending");
-
-            // Coming back from sleep, the lid may have moved unobserved.
-            policy.Reset();
-            AutoLockDecision decision = policy.Handle(LidState.Closed);
-
-            Assert.Equal(AutoLockDecision.IgnoredInitialState, decision, "re-establish, do not act");
-            Assert.Equal(1, locker.LockCount, "no extra lock");
-        }
-
         [Test("A locked session that is unlocked again still locks on the next close")]
         private static void UnlockingRestoresNormalBehaviour()
         {

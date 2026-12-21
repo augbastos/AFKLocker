@@ -196,6 +196,11 @@ namespace AFKLocker.Core
             _session = session;
         }
 
+        /// <summary>
+        /// Acts on changes only, which also covers sleep and resume: a reading
+        /// equal to the last one is Windows repeating itself, and a different
+        /// one is a lid that moved, whether or not the PC was awake to see it.
+        /// </summary>
         public AutoLockDecision Handle(LidState state)
         {
             // Windows delivers the current lid position as soon as the watcher
@@ -228,16 +233,6 @@ namespace AFKLocker.Core
 
             _locker.Lock();
             return AutoLockDecision.Locked;
-        }
-
-        /// <summary>
-        /// Forgets what it has seen, so the next event is treated as an initial
-        /// state again. Used after resume, when the lid position observed
-        /// before suspending may no longer be true.
-        /// </summary>
-        public void Reset()
-        {
-            _sawFirstEvent = false;
         }
     }
 }

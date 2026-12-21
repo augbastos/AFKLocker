@@ -9,7 +9,7 @@
 ; Expects the compiled binaries in build\ (run tools\Build.ps1 first).
 
 #define AppName        "AFKLocker"
-#define AppVersion     "0.7.0"
+#define AppVersion     "0.8.0"
 #define AppPublisher   "Augusto Bastos"
 #define AppUrl         "https://github.com/augbastos/AFKLocker"
 #define AppExe         "AFKLocker.exe"
@@ -140,10 +140,17 @@ begin
   begin
     // An AFK session cut short by a crash or restart leaves its temporary lid
     // values for sign-in recovery. Do that recovery now, then remove the sign-in
-    // entry, which would otherwise point at a deleted program.
-    if not UninstallSilent then
+    // entry, which would otherwise point at a deleted program. A silent
+    // uninstall needs it too, with no dialog to wait on.
+    if UninstallSilent then
+      Exec(AppPath, '--recover --quiet', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    else
       Exec(AppPath, '--recover', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\RunOnce', 'AFKLocker recovery');
+    // Kept when the values are still saved: a session that is still open owns them,
+    // and its program file stays on disk while it runs. Ending it puts the lid back;
+    // if the PC restarts first, this entry does.
+    if not FileExists(ExpandConstant('{localappdata}\AFKLocker\power-session.txt')) then
+      RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\RunOnce', 'AFKLocker recovery');
 
     // Keyboard lighting lives outside {app}: a helper in Program Files and two
     // scheduled tasks, all created with administrator approval. Removing them

@@ -37,8 +37,6 @@ namespace AFKLocker.Core
         private const int WM_POWERBROADCAST = 0x0218;
         private const int WM_CLOSE = 0x0010;
         private const int WM_HOTKEY = 0x0312;
-        private const int PBT_APMRESUMEAUTOMATIC = 0x0012;
-        private const int PBT_APMRESUMESUSPEND = 0x0007;
         private const int PBT_POWERSETTINGCHANGE = 0x8013;
         private const int DEVICE_NOTIFY_WINDOW_HANDLE = 0x00000000;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
@@ -63,9 +61,6 @@ namespace AFKLocker.Core
         private bool _disposed;
 
         public event EventHandler<LidStateEventArgs> LidStateChanged;
-
-        /// <summary>Raised when the machine resumes, so state can be re-established.</summary>
-        public event EventHandler Resumed;
 
         /// <summary>Raised when Windows asks the window to close.</summary>
         public event EventHandler CloseRequested;
@@ -163,8 +158,6 @@ namespace AFKLocker.Core
 
                 if (eventType == PBT_POWERSETTINGCHANGE)
                     HandlePowerSettingChange(m.LParam);
-                else if (eventType == PBT_APMRESUMESUSPEND || eventType == PBT_APMRESUMEAUTOMATIC)
-                    Raise(Resumed);
 
                 m.Result = (IntPtr)1;   // TRUE
                 return;

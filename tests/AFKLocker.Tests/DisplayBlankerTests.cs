@@ -31,9 +31,9 @@ namespace AFKLocker.Tests
             var policy = Fresh();
             policy.Begin();
 
-            Assert.Equal(BlankAction.TurnOff,
+            Assert.Equal(BlankAction.TurnOffOnce,
                 policy.HandleDisplayState(DisplayState.On, true),
-                "external-monitor topology changes must be answered");
+                "a relight during the activation burst gets one extra request");
         }
 
         [Test("an off or dimming display is left alone")]
@@ -78,7 +78,7 @@ namespace AFKLocker.Tests
             Assert.Equal(BlankAction.TurnOff, policy.HandleLid(LidState.Closed),
                 "reclose should need no second launch or input");
             Assert.False(policy.LidOpen, "closed state should be remembered");
-            Assert.Equal(BlankAction.TurnOff,
+            Assert.Equal(BlankAction.TurnOffOnce,
                 policy.HandleDisplayState(DisplayState.On, true),
                 "an external monitor relight after reclose is rejected");
         }
@@ -177,8 +177,13 @@ namespace AFKLocker.Tests
             {
                 BlankAction.Nothing,
                 BlankAction.TurnOff,
+                BlankAction.TurnOffOnce,
                 BlankAction.TurnOn,
-                BlankAction.Stop
+                BlankAction.Stop,
+                BlankAction.ShowReturn,
+                BlankAction.Relock,
+                BlankAction.ReleasePower,
+                BlankAction.HoldPower
             };
 
             foreach (BlankAction action in Enum.GetValues(typeof(BlankAction)))

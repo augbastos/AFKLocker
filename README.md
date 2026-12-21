@@ -25,7 +25,7 @@ A small Windows utility that keeps your laptop working while you are away.
 
 ## Status
 
-Windows only. Builds are not code-signed (see the SmartScreen note below).
+The app is for Windows; Linux and macOS have a [preview companion](#linux-and-macos-preview). Builds are not code-signed (see the SmartScreen note below).
 
 ## Quick start
 
@@ -51,6 +51,47 @@ Windows only. Builds are not code-signed (see the SmartScreen note below).
   in Setup; otherwise it locks and then sleeps.
 - **Keyboard lighting turns off**, if you switch that on in Setup and your PC supports it.
 - **Keyboard or mouse input** ends the session and puts everything back.
+- **A screen that lights up again** (an external monitor waking, a monitor reconnecting, the PC
+  resuming) is turned off again. Repeated relights get a few short bursts, then one request a
+  minute, never a tight loop.
+- **Low battery** (the level your power plan calls low) gives the lid and sleep behaviour back to
+  Windows. The PC stays locked. If mains power returns while AFK is still active, AFKLocker holds
+  them again. In Automatic mode the settings you applied in Setup stay as they are.
+- **A lock Windows never confirms** is not treated as a lock: after 30 seconds standard AFK ends
+  (a double-clicked session tells you; the background helper cannot), and protected AFK shows
+  **I'm back** and tries to lock again after 5 idle minutes.
+
+### Protected AFK *(opt-in, Setup)*
+
+For long absences where you may unlock the PC from a distance:
+
+- Input, opening the lid and unlocking **do not end** AFK.
+- After an unlock, a small **I'm back** window appears on the desktop. Pressing it ends protected
+  AFK; closing it only minimizes it. Nothing else does, except AFKSwitch if you turn that on (below).
+- An unlocked session is **locked again** when you close the lid, or after 5 minutes with no input.
+- If that window cannot be shown, protected AFK ends on the unlock instead, as in standard mode.
+
+The lock is Windows' own: protected AFK never signs in for you and never hides an unlocked screen.
+A dark screen is not protection; only the lock is.
+
+### AFKSwitch presence *(opt-in, Setup)*
+
+If you also use [AFKSwitch](https://github.com/augbastos/afkswitch), AFKLocker can mark you away
+there once Windows confirms the lock, and mark you back when you press **I'm back**. It also works
+the other way: with the PC unlocked, marking yourself back in AFKSwitch counts as **I'm back**. A
+change made while the PC is locked does not. AFKLocker only uses AFKSwitch's local state file; it
+does nothing if AFKSwitch is not installed, and it leaves any change you made yourself in the
+meantime alone. Presence never locks or unlocks the PC, but any program running as you can write
+that file, so on an unlocked PC it can also end protected AFK and its lock after 5 idle minutes.
+
+## Linux and macOS (preview)
+
+A small Python companion lives in [`portable/`](portable/README.md): `lock` asks the system to lock,
+checks that it really is locked, and only then (if you ask) marks you away in AFKSwitch, keeps the
+machine awake, or asks for the display to turn off. `doctor` reports what your machine supports,
+read-only. It never announces a protection that was not confirmed, and it does not hide an unlocked
+remote session. It is a preview. AFKLocker is tested on Windows; reports from Linux and macOS are
+welcome, and [its README](portable/README.md#evidence-and-limits) lists what was tested.
 
 ## Ways to lock
 
@@ -70,7 +111,7 @@ Settings > Personalization > Taskbar > Other system tray icons.
 
 - **Manual and hotkey: no permanent power changes.** During a session the lid-close action is set to
   *Do nothing* and the PC is kept awake. Both are restored when you return, or at the next sign-in
-  if the session was cut short.
+  if the session was cut short. A lid action you change yourself during the session is kept.
 - **Automatic** needs Windows set up before the lid closes, so after asking, Setup keeps these on
   your power plan: lid close *Do nothing*, sleep *Never*, hibernate *Never* — plugged in, and on
   battery only if you tick it. The old values are backed up first, and **Restore previous** puts
@@ -82,6 +123,21 @@ Settings > Personalization > Taskbar > Other system tray icons.
   *Not supported*.
 
 Display timeouts are never changed.
+
+## Upgrade, rollback and uninstall
+
+- **Upgrade:** end any AFK session, then run the new installer over the old one. Settings and power
+  backups in `%LOCALAPPDATA%\AFKLocker` are not touched, and installing switches nothing on. Open
+  **AFKLocker Setup** once afterwards: it starts the background helper again if your settings need
+  it and it is not running.
+- **Rollback:** run the older installer over the newer one. An older version ignores settings it does
+  not know. If you then change a setting in it, the newer options are dropped from the file and are
+  off again after the next upgrade.
+- **Uninstall:** end any AFK session first. It removes the program, its shortcuts, the right-click entry and its sign-in entries,
+  restores the lid setting of an interrupted AFK session, and offers to restore the power settings
+  Automatic mode changed (a silent uninstall restores them without asking). Your settings file in
+  `%LOCALAPPDATA%\AFKLocker` is kept; delete the folder if you do not want it. A silent uninstall
+  cannot ask for administrator approval, so switch keyboard lighting off in Setup first.
 
 ## Safety
 
@@ -98,10 +154,20 @@ username, computer name, network addresses and files.
 
 - Windows 10 (1903+) and 11, x64, with .NET Framework 4.8 (already part of both).
 - Not code-signed (see above).
-- Tested on Windows; everything else is covered by simulated tests.
+- What 0.8.0 adds is tested on Windows with injected events and simulated time, not yet with a real
+  lock, lid, display, sleep or monitor change. The Linux and macOS preview is tested with simulated
+  systems only.
 - On Modern Standby laptops closed-lid behaviour is up to the firmware, and vendor power utilities
   or Group Policy can override settings. Setup tells you what Windows reports.
 - Automatic mode needs a laptop that reports lid events. Setup says so if yours does not.
+- **Remote access tools.** Input from a remote desktop tool reaches Windows like local input, so in
+  standard mode it ends AFK and the screens come back. AFKLocker then does nothing more: if you
+  unlock remotely and the connection drops, the desktop stays as Windows and the remote tool leave
+  it, unlocked if neither locks it. Protected AFK keeps the absence, but cannot tell a remote
+  unlock from a local one, and while the session is unlocked anyone at the PC can see and use it,
+  including in the 5 idle minutes before it locks again. Hiding the local screen or blocking local input during a remote session is the remote
+  tool's job, not AFKLocker's; check what yours guarantees, including when the connection drops.
+- A monitor that ignores the off request stays lit; AFKLocker keeps asking once a minute.
 
 ## Build from source
 
@@ -123,10 +189,11 @@ cd AFKLocker
 ## Test
 
 `.\tools\Build.ps1 -Test` runs the unit tests in `tests\AFKLocker.Tests` and is what CI runs.
-The `CI` workflow reports `Safety`, `Build` and `CI passed`. Branch protection should require
+The `CI` workflow reports `Safety`, `Build`, `Installer cycle`, one `Portable companion` job per system
+and `CI passed`. Branch protection should require
 `Safety` and `CI passed`. Safety scans PR commits and checks critical paths using the base
-revision's policy. It runs only on pull requests; `CI passed` requires every job to succeed,
-except that Safety may be skipped on pushes and manual runs.
+revision's policy. It runs only on pull requests. `CI passed` requires every job to succeed;
+only a push may skip Safety, so a manual run ends with `CI passed` failed.
 
 `tools\Check-Version.ps1` fails if the version differs between files. Three scripts check the real
 system and are not part of CI, because they write to the registry, start a process or change
@@ -138,11 +205,16 @@ power settings on a throwaway plan. Run them after a build:
 .\tools\Test-Rollback-Integration.ps1
 ```
 
+`tools\Test-Installer.ps1` installs, upgrades, rolls back and uninstalls for real. CI runs it on its
+throwaway runner. It refuses to run elsewhere unless you pass `-DisposableMachine`, and always
+refuses where AFKLocker is already installed or has user data.
+
 ## Layout
 
 | Path | What is in it |
 |---|---|
 | `src/` | The three programs `AFKLocker.App`, `AFKLocker.Setup`, `AFKLocker.Watcher` and the shared library `AFKLocker.Core` |
+| `portable/` | The Linux and macOS companion, in Python, with its own tests |
 | `tests/` | Unit tests (`AFKLocker.Tests`) |
 | `tools/` | Build, version check, signing, icon and integration test scripts |
 | `installer/` | Inno Setup script for the installer |

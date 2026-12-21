@@ -59,6 +59,15 @@ namespace AFKLocker.Core
             "hibernate-dc", "Hibernate timeout (on battery)",
             PowerSettingIds.SleepSubgroup, PowerSettingIds.HibernateTimeout, PowerSource.DC);
 
+        /// <summary>
+        /// The plan's "low battery level" (SUB_BATTERY / BATLEVELLOW). Read only,
+        /// never changed and never snapshotted, so it is not part of <see cref="All"/>.
+        /// </summary>
+        public static readonly PowerSettingRef LowBatteryLevelDc = new PowerSettingRef(
+            "battery-low-dc", "Low battery level",
+            new Guid("E73A048D-BF27-4F12-9731-8B2076E8891F"),
+            new Guid("8183BA9A-E910-48DA-8769-14AE6DC1170A"), PowerSource.DC);
+
         private static readonly PowerSettingRef[] AllSettings =
         {
             LidCloseAc, LidCloseDc, SleepAc, SleepDc, HibernateAc, HibernateDc

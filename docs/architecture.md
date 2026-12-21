@@ -11,7 +11,7 @@ that does one small thing on Windows and should keep working with no maintenance
 **Why:**
 
 - **Nothing to install for the user.** .NET Framework 4.8 is part of Windows 10 (1903+) and
-  Windows 11. `AFKLocker.exe` is ~47 KB. A .NET 8 build would have meant either a runtime
+  Windows 11. `AFKLocker.exe` is under 60 KB. A .NET 8 build would have meant either a runtime
   dependency or a ~70 MB self-contained executable, for a program whose job is to call one Win32
   function.
 - **Nothing to install for the builder.** No SDK, no NuGet restore, no lockfile. A clean Windows
@@ -146,8 +146,8 @@ Shelling out to `powercfg.exe` and parsing its output would have been less code.
 have broken on every non-English Windows, because that output is localized. The API returns raw
 DWORDs and GUIDs, which mean the same thing everywhere.
 
-One thing this surfaced: `SYSTEM_POWER_CAPABILITIES.LidPresent` returns **false** on the laptop
-this was developed on, which certainly has a lid. So readiness checks key off whether the lid
+One thing this surfaced: `SYSTEM_POWER_CAPABILITIES.LidPresent` can return **false** on a laptop
+that has a lid. So readiness checks key off whether the lid
 close *setting* exists, and the capability flag is only used to word a message.
 
 ## The watcher handshake: running is not ready
@@ -233,8 +233,8 @@ the whole design:
 
 **1. The console lock display off timeout may never fire.** `VIDEOCONLOCK`
 (`8EC4B3A5-6868-48c2-BE75-4F3044BE88A7` under `SUB_VIDEO`) is a hidden setting —
-invisible to `powercfg /q`, readable and writable only through the API. On the
-development machine it simply does not fire: session locked, no input, minutes
+invisible to `powercfg /q`, readable and writable only through the API. It can
+simply not fire: session locked, no input, minutes
 passing, and no `GUID_CONSOLE_DISPLAY_STATE` change at all. Changing its value
 does nothing, so AFKLocker does not touch it.
 
@@ -244,16 +244,21 @@ after the click or key that locked the machine, so the first request is very
 often discarded. Measured: with 94 seconds of idle, the same request took effect
 in 200 milliseconds.
 
-The answer is not a cleverer request, it is persistence. AFKLocker requests
-display-off immediately, watches `GUID_CONSOLE_DISPLAY_STATE`, and responds to
-every relight while the lid is closed. Lid close also starts a five-second burst
-at 200 ms intervals to cover rapid external-monitor topology changes.
+The answer is not a cleverer request, it is bounded persistence. AFKLocker
+requests display-off immediately and treats four things as a relight while it
+should be dark: `GUID_CONSOLE_DISPLAY_STATE` reporting on, `WM_DISPLAYCHANGE`,
+`WM_DEVICECHANGE`/`DBT_DEVNODES_CHANGED` (an external monitor re-detected, which
+often changes no display state at all) and `PBT_APMRESUMEAUTOMATIC`. A relight
+starts a five-second burst at 200 ms. After six bursts, it falls back to one
+request a minute until ten minutes pass with no relight; a one-second tick covers
+a screen that stays on with no event. The old 750 ms request loop that ran for
+the whole session is gone: on a quiet night nothing is sent at all.
 
 **3. `SendMessage` to `HWND_BROADCAST` can block forever.** A broadcast is
 synchronous against every top-level window on the desktop, so one application
 that has stopped pumping messages blocks the whole call with no timeout, and
-that gets likelier the longer a machine has been running. Observed live on a
-machine with about a week of uptime; the process had to be killed.
+that gets likelier the longer a machine has been running. This was
+observed on Windows; the process had to be killed.
 `PostMessage` is used instead. It queues `SC_MONITORPOWER` to every top-level
 window without waiting for each one to answer, so one hung application cannot
 delay the next display or lid event. Sending `SC_MONITORPOWER` to a window of
@@ -266,17 +271,82 @@ much darkens the screen of somebody standing at the machine typing their
 password, which is a malfunction. The two costs are not symmetrical, so anything
 ambiguous waits rather than acts.
 
-Keyboard or mouse input ends AFK mode and returns screen ownership to Windows.
-Unlocking also ends it. Opening the lid is deliberately different: it wakes the
-displays without ending AFK, so closing the lid again returns to darkness.
+In standard AFK, keyboard or mouse input ends AFK mode and returns screen
+ownership to Windows. Unlocking also ends it. Opening the lid is deliberately
+different: it wakes the displays without ending AFK, so closing the lid again
+returns to darkness.
 
-| Signal | Response |
-|---|---|
-| Display lights while lid is closed | request display-off immediately and start a fast retry burst |
-| Keyboard or mouse used | end AFK and restore temporary state |
-| Lid opened | request display-on; remain in AFK |
-| Lid closed again | request display-off and start a five-second retry burst |
-| Session unlocked | end AFK and restore temporary state |
+| Signal | Standard | Protected |
+|---|---|---|
+| Display lights while locked and lid closed | display-off burst (budgeted) | same, unless someone typed in the last 60 s |
+| Keyboard or mouse used | end AFK | stay; keep a locked screen lit 60 s for sign-in |
+| Lid opened (locked) | display-on; remain in AFK | same |
+| Lid closed again (locked) | display-off burst | same |
+| Session unlocked | end AFK | show **I'm back**; leave the screens to Windows |
+| Unlocked, no input for 5 min | - | `LockWorkStation`, once per idle period |
+| I'm back pressed (signed in), or AFKSwitch changed to back while unlocked | - | end AFK |
+| Battery at the plan's low level | give power settings back | same |
+| Mains power back after that | take the power settings again | same |
+| Lock never confirmed within 30 s | end AFK, and say so | treat as unlocked |
+
+`DisplayBlankPolicy` is pure and takes a clock, so every row above, the burst
+budget and simulated days run in the tests without Windows.
+
+A lid reading is a transition only when it differs from the last one. Windows
+reports the current position on registration and may send a setting again, and
+a lid may move while the PC sleeps; comparing with the last reading covers all
+three without guessing which message is which. The first reading of a session
+is never a transition.
+
+A monitor that wakes itself does not always change the display state Windows
+reports. So a monitor change that arrives when no request is due (slow path,
+sign-in grace) is remembered, and the tick answers it once a request is due.
+
+`LockWorkStation` only asks. If Windows still reports the session unlocked 30
+seconds into AFK and no lock was ever seen, nothing treats it as locked:
+standard AFK ends (the manual and hotkey session puts power and lighting back,
+and `AFKLocker.exe` shows a message; the helper has no window for one), and
+protected AFK carries on as after an unlock, with **I'm back** and a new lock
+attempt after five idle minutes. The screens may be asked off during those 30
+seconds. A lock state Windows will not report changes nothing.
+
+### Protected AFK, and what it cannot know
+
+An unlock needs Windows authentication, so the **I'm back** window can only be
+reached by someone who signed in. Nothing in Windows tells a local sign-in from
+a remote one, and remote-desktop input arrives through `SendInput` like a
+keyboard, so protected AFK does not try: it keeps the absence through any
+unlock and leaves the decision to the explicit button. It never darkens an
+unlocked session (a black screen is not a lock), and it relocks an unlocked
+session after five idle minutes as a generic answer to a remote connection that
+dropped without locking. It is an idle timer, not a disconnect detector: the
+desktop is open to anyone at the PC until it runs out. Standard AFK has no such
+timer. It ends on the first remote input, and the desktop then stays as Windows
+and the remote tool leave it. Hiding the local screen during a remote session,
+or relocking on disconnect, belongs to the remote tool. If the window cannot be
+created, protected AFK ends on the unlock rather than leaving no way back.
+
+Lock state comes from `SessionSwitch` events and, once a second, from
+`WTSQuerySessionInformation(WTSSessionInfoEx)`, because a lock that completed
+before the subscription (the lid path, where the helper locked first) sends no
+event.
+
+### Presence never locks or unlocks
+
+The optional AFKSwitch signal writes AFKSwitch's `state.json` by its published
+contract (exclusive lock file, atomic replace, read-back, `present` file). Away
+is written on a thread-pool thread after the first confirmed lock; back only
+after **I'm back**, and only if the file still holds the generation AFKLocker
+wrote, so a change the user made in AFKSwitch meanwhile wins. The signal is one
+instance per process, so an activation replaced by a newer one keeps the claim.
+
+One thing is read back. While the **I'm back** window exists, the state is read
+once a second, and a change from away to back counts as pressing the button. Both
+halves must be seen on an unlocked session: a change made behind the lock screen
+(a `/back` sent from a phone, say) ends nothing, and a missing, unreadable or
+newer state says nothing. The file is as open as the user's own folder, so on an
+unlocked session any program of theirs could end protected AFK this way; such a
+program could already press the button.
 
 Two defects here were only ever visible on a real machine, and both are worth
 remembering because the code and the tests looked correct:
@@ -284,7 +354,8 @@ remembering because the code and the tests looked correct:
 - **The initial lid notification is not a transition.** Windows sends the
   current state as soon as notification is registered. Treating an initial
   "open" as a physical opening would undo the display-off request immediately
-  after launch, so the first lid value is synchronization only.
+  after launch, so the first lid value is synchronization only, and so is any
+  later value equal to the last one.
 - **Lid-open must be an executed action.** It explicitly requests display-on;
   the same state machine then executes the later close as display-off. A test
   enumerates every decision so adding one without an execution path fails.
@@ -295,7 +366,12 @@ Manual mode never writes display, sleep, or hibernate timeouts. Immediately
 before locking it saves the active plan's AC and battery lid-close actions,
 temporarily sets only those actions to `Do nothing`, and calls
 `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`. On input or
-unlock it restores the lid values and clears the execution request.
+unlock it restores the lid values and clears the execution request. A value is
+written back only if it was not already `Do nothing` and is still `Do nothing`,
+so a change the user made during the session is kept. On battery at the plan's
+`BATLEVELLOW`, the same restore runs early and AFK continues. When mains power
+returns during that AFK session, the lid values are saved and set again the
+same way, so the final restore returns whatever was there at that moment.
 
 The original lid values are written atomically to `power-session.txt` before
 the first power-plan write. A file lock prevents overlapping AFKLocker processes
@@ -419,7 +495,9 @@ detected and reported rather than promised:
 ### What this costs
 
 `AFKLocker.exe` stays alive for the AFK session and exits when input or an
-unlock ends it. That is not resident in the sense the project promises — nothing
+unlock ends it (in protected AFK, when **I'm back** is pressed). It wakes
+once a second to read the last-input time and the session lock state, and sends
+nothing to the screens unless one is lit. That is not resident in the sense the project promises — nothing
 exists while you are working. Its keep-awake request is process-scoped, so it
 ends with the process however the process ends; the temporary lid values are
 the part that needs the snapshot and sign-in recovery described above.
@@ -498,7 +576,9 @@ Three behaviours fall out of the documentation and are worth stating:
 - **The first event is a position, not a change.** Windows reports the current lid state as soon
   as you register. Acting on it would lock the session of someone working on an external monitor
   with the laptop docked shut, which is the worst possible moment to do it. The policy ignores the
-  first event it sees, and does the same after a resume, when the lid may have moved unobserved.
+  first event it sees. After a resume it compares with the last reading: the same position is
+  ignored, a lid that is now closed and was open locks. Forgetting the last reading on resume would
+  swallow the next real close whenever Windows sends nothing on waking.
 - **No event at all is the "no lid" answer.** The docs say the callback is not made "until a lid
   device is found and its current state is known". Registration succeeds on a desktop; nothing
   ever arrives. There is no up-front way to distinguish that from a lid that has not moved yet, so
@@ -538,6 +618,22 @@ event, repeats, opening, an already-locked session - so each one is a test rathe
   the machine to the configured state.
 - **Saved before writing.** If a write fails halfway through, the record of the original state
   already exists on disk.
+
+## Injected events and system events
+
+A test that sends a message to a window, or calls the sink behind it, proves what AFKLocker does
+with that event. It does not prove that Windows sends it, when, or in what order. The tests keep
+the two apart, and their names say which is which:
+
+- **injected** - the test sends the event: lid, display state, topology, resume, power source and
+  battery. Sequences such as sleep and wake, a remote unlock that drops, or a monitor that
+  re-detects itself are injected events over a simulated clock and a simulated lock state.
+- **system** - Windows sends it: the initial power-setting notifications that follow a real
+  registration, checked in `DisplayWindowTests`.
+
+That Windows repeats or omits a lid reading after resume, how often a particular monitor wakes
+itself, and whether a lock completes are not reproduced by any test here; the policy is written to
+be right in either case.
 
 ## Testing without a framework
 

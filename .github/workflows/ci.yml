@@ -125,9 +125,87 @@ jobs:
             build/AFKLocker-*-setup.exe
           if-no-files-found: error
 
+  # The only place the installer is ever run: this runner is thrown away.
+  installer:
+    name: Installer cycle
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - name: Download build output
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: afklocker-build
+          path: build
+
+      # The hash is the one published in that release's SHA256SUMS.txt.
+      - name: Download the previous public release
+        shell: pwsh
+        run: |
+          $previous = "$env:RUNNER_TEMP\AFKLocker-0.7.0-setup.exe"
+          Invoke-WebRequest "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v0.7.0/AFKLocker-0.7.0-setup.exe" -OutFile $previous
+          $hash = (Get-FileHash $previous -Algorithm SHA256).Hash
+          if ($hash -ne '95517afae8028c135c11d58ceb28461abc82d33f9b5d1b550153bc711cf07e95') {
+            throw "Unexpected hash for the previous release: $hash"
+          }
+
+      - name: Install, upgrade, roll back and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem build -Filter 'AFKLocker-*-setup.exe').FullName
+          $previous = "$env:RUNNER_TEMP\AFKLocker-0.7.0-setup.exe"
+          ./tools/Test-Installer.ps1 -Setup $setup -PreviousSetup $previous
+
+  portable:
+    name: Portable companion (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Linux, Python 3.9", os: ubuntu-24.04, python: "3.9" }  # newer images have no 3.9
+          - { name: "Linux, Python 3.13", os: ubuntu-latest, python: "3.13" }
+          # macos-13 was retired in December 2025; macos-15-intel is the remaining Intel runner.
+          - { name: "macOS Intel", os: macos-15-intel, python: "3.13" }
+          - { name: "macOS Apple Silicon", os: macos-15, python: "3.13" }
+          - { name: "Windows", os: windows-latest, python: "3.13" }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      # Fakes only: nothing here locks, sleeps or changes anything on the runner.
+      - name: Portable tests
+        working-directory: portable
+        run: python -B -m unittest discover -s tests -v
+
+      # A read-only report of what the runner reports. A runner has no desktop, so
+      # most capabilities read "no"; that is the point of the feature detection.
+      - name: Doctor (read-only)
+        working-directory: portable
+        run: python -B -I afklocker doctor --json
+
   ci-passed:
     name: CI passed
-    needs: [safety, build]
+    needs: [safety, build, portable, installer]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1

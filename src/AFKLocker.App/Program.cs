@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 using AFKLocker.Core;
 
@@ -47,7 +48,7 @@ namespace AFKLocker.App
                     return DisableKeyboardLighting();
 
                 case StartupMode.Recover:
-                    return Recover();
+                    return Recover(args.Contains("--quiet", StringComparer.OrdinalIgnoreCase));
 
                 default:
                     return LockSession();
@@ -122,7 +123,8 @@ namespace AFKLocker.App
                     new TemporaryPowerMode(power, new WindowsExecutionStateController()),
                     KeyboardLightingSessionFactory.Create(),
                     AfkRecovery.ForExecutable(Application.ExecutablePath),
-                    true);
+                    true,
+                    AfkOptions.FromSettings(LoadSettingsOrNull()));
             }
             catch (Exception ex)
             {
@@ -131,6 +133,12 @@ namespace AFKLocker.App
             }
 
             RunAfkSession(session);
+
+            // Input can end AFK while a slow lock is still completing.
+            for (int i = 0; i < 12 && session.LockFailed; i++) System.Threading.Thread.Sleep(250);
+            if (session.LockFailed)
+                ShowError("Windows never confirmed the lock, so AFK mode ended.\r\n\r\n"
+                          + "This PC may still be unlocked: press Win+L before you leave it.");
 
             if (legacyRestoreError != null)
                 ShowError("AFKLocker locked, but the old permanent power configuration could not be restored.\r\n\r\n"
@@ -144,6 +152,19 @@ namespace AFKLocker.App
                 ShowError("AFK mode worked, but keyboard lighting could not be controlled.\r\n\r\n"
                           + session.LightingError);
             return 0;
+        }
+
+        /// <summary>Unreadable settings must not stop the lock: they mean standard AFK.</summary>
+        internal static AutoLockSettings LoadSettingsOrNull()
+        {
+            try
+            {
+                return new FileSettingsStore().Load();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -207,7 +228,7 @@ namespace AFKLocker.App
         /// Run by Windows at sign-in when an AFK session never reached its own
         /// cleanup. See <see cref="AfkRecovery"/>.
         /// </summary>
-        private static int Recover()
+        private static int Recover(bool quiet)
         {
             var failures = new List<string>();
 
@@ -243,8 +264,9 @@ namespace AFKLocker.App
             {
             }
 
-            ShowError("An AFK session was interrupted, and AFKLocker could not put everything back.\r\n\r\n"
-                      + string.Join("\r\n", failures.ToArray()));
+            // The uninstaller runs this quietly: nobody is there to close a dialog.
+            if (!quiet) ShowError("An AFK session was interrupted, and AFKLocker could not put everything back.\r\n\r\n"
+                                  + string.Join("\r\n", failures.ToArray()));
             return 1;
         }
 

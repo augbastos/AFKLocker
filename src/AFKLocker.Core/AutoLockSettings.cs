@@ -26,6 +26,12 @@ namespace AFKLocker.Core
         /// <summary>Whether the helper shows a notification-area icon that locks on click.</summary>
         public bool TrayIconEnabled { get; set; }
 
+        /// <summary>What ends an AFK session. Standard unless the user chose otherwise.</summary>
+        public AfkMode AfkMode { get; set; }
+
+        /// <summary>Whether AFKLocker tells AFKSwitch about a confirmed lock. Off by default.</summary>
+        public bool AfkSwitchSignal { get; set; }
+
         public AutoLockSettings()
         {
             // Manual with no hotkey is the default and stays the default. A
@@ -36,6 +42,8 @@ namespace AFKLocker.Core
             HotkeyEnabled = false;
             Hotkey = HotkeyBinding.Empty;
             TrayIconEnabled = false;
+            AfkMode = AfkMode.Standard;
+            AfkSwitchSignal = false;
         }
 
         /// <summary>A copy, so callers can change one field without touching the stored object.</summary>
@@ -46,7 +54,9 @@ namespace AFKLocker.Core
                 Mode = Mode,
                 HotkeyEnabled = HotkeyEnabled,
                 Hotkey = Hotkey ?? HotkeyBinding.Empty,
-                TrayIconEnabled = TrayIconEnabled
+                TrayIconEnabled = TrayIconEnabled,
+                AfkMode = AfkMode,
+                AfkSwitchSignal = AfkSwitchSignal
             };
         }
 
@@ -83,6 +93,8 @@ namespace AFKLocker.Core
             text.AppendLine("hotkey-enabled=" + (HotkeyEnabled ? "true" : "false"));
             text.AppendLine("hotkey=" + (Hotkey == null ? string.Empty : Hotkey.Serialize()));
             text.AppendLine("tray-icon-enabled=" + (TrayIconEnabled ? "true" : "false"));
+            text.AppendLine("afk-mode=" + (AfkMode == AfkMode.Protected ? "protected" : "standard"));
+            text.AppendLine("afkswitch-signal=" + (AfkSwitchSignal ? "true" : "false"));
             return text.ToString();
         }
 
@@ -117,6 +129,13 @@ namespace AFKLocker.Core
 
                 if (key == "tray-icon-enabled" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
                     settings.TrayIconEnabled = true;
+
+                // Anything but an exact "protected" keeps the standard behaviour.
+                if (key == "afk-mode" && string.Equals(value, "protected", StringComparison.OrdinalIgnoreCase))
+                    settings.AfkMode = AfkMode.Protected;
+
+                if (key == "afkswitch-signal" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                    settings.AfkSwitchSignal = true;
 
                 if (key == "hotkey")
                 {

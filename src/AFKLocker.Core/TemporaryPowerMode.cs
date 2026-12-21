@@ -228,6 +228,12 @@ namespace AFKLocker.Core
                 PowerSettingRef setting = PowerSettings.ByKey(entry.Key);
                 if (!IsLidSetting(setting)) continue;
 
+                // Only undo what this session did: a value that was already
+                // Do nothing was never changed, and one that is no longer Do
+                // nothing was changed by the user since, and wins.
+                if (entry.Value == (uint)LidAction.DoNothing || !StillDoNothing(snapshot.Scheme, setting))
+                    continue;
+
                 try
                 {
                     _power.WriteValue(snapshot.Scheme, setting.Subgroup, setting.Setting,
@@ -262,6 +268,42 @@ namespace AFKLocker.Core
             File.Delete(_snapshotPath);
         }
 
+        private bool StillDoNothing(Guid scheme, PowerSettingRef setting)
+        {
+            try
+            {
+                return _power.ReadValue(scheme, setting.Subgroup, setting.Setting, setting.Source)
+                    == (uint)LidAction.DoNothing;
+            }
+            catch (PowerSettingNotFoundException)
+            {
+                return false;
+            }
+            catch (Exception)
+            {
+                // Unreadable: restoring is the safer guess, as before this check existed.
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// The active plan's battery "low" level, the point where AFKLocker gives
+        /// power back to Windows so the plan's own battery actions apply.
+        /// </summary>
+        public int ReadLowBatteryPercent(int fallback)
+        {
+            try
+            {
+                PowerSettingRef low = PowerSettings.LowBatteryLevelDc;
+                uint value = _power.ReadValue(_power.GetActiveScheme(), low.Subgroup, low.Setting, low.Source);
+                return value <= 100 ? (int)value : fallback;
+            }
+            catch (Exception)
+            {
+                return fallback;
+            }
+        }
+
         private static bool IsLidSetting(PowerSettingRef setting)
         {
             return setting != null &&
@@ -284,7 +326,23 @@ namespace AFKLocker.Core
         public void Dispose()
         {
             if (_disposed) return;
-            _disposed = true;
+            try
+            {
+                Release();
+            }
+            finally
+            {
+                _disposed = true;
+            }
+        }
+
+        /// <summary>
+        /// Gives the power behaviour back to Windows while the session goes on.
+        /// <see cref="Enter"/> takes it again, saving the values it then finds.
+        /// </summary>
+        public void Release()
+        {
+            if (_disposed) return;
 
             Exception restoreError = null;
             try

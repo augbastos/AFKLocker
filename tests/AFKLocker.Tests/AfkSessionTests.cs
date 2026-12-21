@@ -122,6 +122,27 @@ namespace AFKLocker.Tests
             }
         }
 
+        [Test("injected: the lid path never takes the power hold, not even when mains power returns")]
+        private static void LidPathNeverHoldsPower()
+        {
+            string path = NewSnapshotPath();
+            try
+            {
+                FakePowerConfiguration power = StockPower();
+                using (AfkSession session = Start(new FakeSessionLocker(), power, path, null, null, false))
+                {
+                    session.ScreensForTest.OnPowerSource(1);
+                    session.ScreensForTest.OnBatteryPercent(5);
+                    session.ScreensForTest.OnPowerSource(0);
+                    Assert.Equal(0, power.Writes.Count, "nothing written");
+                }
+            }
+            finally
+            {
+                Cleanup(path);
+            }
+        }
+
         [Test("The sign-in repair stays armed while keyboard lighting is still pending")]
         private static void RecoveryStaysArmedWhileLightingPending()
         {

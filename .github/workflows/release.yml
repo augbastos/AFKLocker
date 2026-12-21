@@ -77,11 +77,12 @@ jobs:
           Copy-Item build/AFKLocker-*-setup.exe dist/
 
           # Portable zip: the binaries with no installer, for people who would
-          # rather place them themselves.
-          New-Item -ItemType Directory -Force -Path portable | Out-Null
-          Copy-Item build/AFKLocker.exe, build/AFKLockerSetup.exe, build/AFKLockerWatcher.exe, build/AFKLocker.Core.dll, LICENSE, README.md portable/
+          # rather place them themselves. Not staged in portable/, which is source.
+          $stage = "$env:RUNNER_TEMP/windows-zip"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item build/AFKLocker.exe, build/AFKLockerSetup.exe, build/AFKLockerWatcher.exe, build/AFKLocker.Core.dll, LICENSE, README.md $stage
           $version = "${{ github.event.inputs.tag || github.ref_name }}" -replace '^v', ''
-          Compress-Archive -Path portable/* -DestinationPath "dist/AFKLocker-$version-portable.zip"
+          Compress-Archive -Path $stage/* -DestinationPath "dist/AFKLocker-$version-portable.zip"
 
           # Checksums so a download can be verified.
           Get-ChildItem dist -File | ForEach-Object {

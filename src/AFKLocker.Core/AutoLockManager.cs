@@ -611,6 +611,46 @@ namespace AFKLocker.Core
             return Apply(desired);
         }
 
+        /// <summary>Chooses what ends an AFK session. Touches only that setting.</summary>
+        public AutoLockResult SetAfkMode(AfkMode mode)
+        {
+            return SaveSingle(delegate(AutoLockSettings s) { s.AfkMode = mode; });
+        }
+
+        /// <summary>Switches the AFKSwitch signal on or off. Touches only that setting.</summary>
+        public AutoLockResult SetAfkSwitchSignal(bool enabled)
+        {
+            return SaveSingle(delegate(AutoLockSettings s) { s.AfkSwitchSignal = enabled; });
+        }
+
+        /// <summary>
+        /// Saves one AFK-session option. Neither option needs the helper - AFK
+        /// sessions read the file when they start - so unlike <see cref="Apply"/>
+        /// this never restarts it or touches the sign-in entry.
+        /// </summary>
+        private AutoLockResult SaveSingle(Action<AutoLockSettings> change)
+        {
+            if (RequiresStandardUser)
+                return new AutoLockResult(false, AutoLockFailure.RequiresStandardUser,
+                    "AFKLocker Setup is running as administrator. Nothing was changed. Close this "
+                    + "window and open AFKLocker Setup normally to change this.", false, null);
+
+            try
+            {
+                // Strict load, not GetSettings: an unreadable file read as the
+                // defaults and written back would erase the user's other settings.
+                AutoLockSettings desired = _settings.Load().Clone();
+                change(desired);
+                _settings.Save(desired);
+                return AutoLockResult.Ok();
+            }
+            catch (Exception ex)
+            {
+                return new AutoLockResult(false, AutoLockFailure.SettingsWriteFailed,
+                    "Could not save the settings: " + ex.Message, false, null);
+            }
+        }
+
         /// <summary>Unwinds the steps that succeeded, then reports what happened.</summary>
         private static AutoLockResult Failure(AutoLockFailure failure, string message, List<UndoStep> undo)
         {

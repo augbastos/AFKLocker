@@ -3,6 +3,50 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - Unreleased
+
+Tested on Windows with injected events and simulated time, not yet with a real lock, lid, display,
+sleep or monitor change.
+
+### Added
+
+- **Linux and macOS companion (preview)** in `portable/`: `doctor` (read-only feature detection), `lock`
+  (request, verify, then optionally signal AFKSwitch, hold a keep-awake inhibitor, or ask for display off)
+  and `back`. With `--keep-awake`, the inhibitor is given back when the battery is discharging at or
+  below 10%. Its README lists what was tested.
+- **Protected AFK** (Setup, off by default): input, opening the lid and unlocking no longer end AFK.
+  An **I'm back** window on the signed-in desktop ends it, and an unlocked session is locked again
+  when you close the lid or after 5 idle minutes.
+- **AFKSwitch presence** (Setup, off by default): marks you away in AFKSwitch once the lock is
+  confirmed, and back when you press **I'm back**. Marking yourself back in AFKSwitch on the unlocked PC
+  counts as **I'm back**; a change made while it is locked does not.
+
+### Fixed
+
+- Screens that light up again later in the night (an external monitor waking or reconnecting, or
+  the PC resuming) are turned off again; before, only some of these were noticed.
+- Repeated relights no longer cause an endless series of display-off requests: a few short bursts,
+  then one request a minute.
+- The screens are no longer asked to turn off every 750 ms for the whole session.
+- Ending AFK no longer overwrites a lid-close action you changed yourself during the session.
+- The saved settings and power backup are now replaced in a single step. Before, a crash at that exact
+  moment could leave no file at all.
+- A silent uninstall now restores the lid setting left by an interrupted AFK session, instead of only
+  removing its sign-in recovery entry.
+- On battery, reaching the plan's low level gives the lid and sleep behaviour back to Windows, and
+  AFKLocker holds them again if mains power returns while AFK is still active.
+- After sleep, closing or opening the lid is no longer ignored when Windows does not first repeat
+  the old lid position. In Automatic mode, a lid found closed after a sleep that began with it open
+  now locks.
+- A repeated "lid opened" report no longer lights the screens again.
+- A monitor that wakes itself without changing the display state is no longer left lit until the
+  next event.
+- A lock that Windows accepts but never completes is no longer treated as a lock: standard AFK
+  ends and says so, also when input ended it first, and protected AFK shows **I'm back** and tries again.
+- Setup no longer reads the lid setting an open AFK session holds for the moment as already configured.
+- Uninstalling while an AFK session is open keeps its sign-in recovery entry, so the lid setting still
+  comes back.
+
 ## [0.7.0] - 2026-11-07
 
 ### Added

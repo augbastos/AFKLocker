@@ -184,11 +184,6 @@ namespace AFKLocker.Watcher
                             // left to deal with here.
                             screens.DarkenAlreadyLocked();
                         };
-
-                        // After resume the lid may have moved while the machine was
-                        // asleep, so the next event is treated as a fresh starting
-                        // position instead of a transition.
-                        helperWindow.Resumed += delegate { policy.Reset(); };
                     }
 
                     // --- hotkey, when it is switched on --------------------------
@@ -366,12 +361,26 @@ namespace AFKLocker.Watcher
                         KeyboardLightingSessionFactory.Create(),
                         AfkRecovery.ForExecutable(Path.Combine(
                             AppDomain.CurrentDomain.BaseDirectory, "AFKLocker.exe")),
-                        lockSession);
+                        lockSession,
+                        AfkOptions.FromSettings(LoadSettingsOrNull()));
                 }
                 catch (Exception)
                 {
                     // Cosmetic. A machine that locked but kept its screens on is
                     // still locked, and that is the guarantee.
+                    return null;
+                }
+            }
+
+            /// <summary>Read per activation, so a Setup change applies to the next one.</summary>
+            private static AutoLockSettings LoadSettingsOrNull()
+            {
+                try
+                {
+                    return new FileSettingsStore().Load();
+                }
+                catch (Exception)
+                {
                     return null;
                 }
             }
