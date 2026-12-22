@@ -232,6 +232,10 @@ Pushing a `v*` tag runs the release workflow. It builds, signs when certificate 
 publishes the installer, a portable zip, `SHA256SUMS.txt` and a build attestation. The portable zip
 holds the executables, `AFKLocker.Core.dll`, `LICENSE` and this README.
 
+The workflow also keeps the manifests written by `tools/New-WingetManifest.ps1` as the
+`winget-manifests` artifact. After a release, submit those three files as a pull request to
+[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), which Microsoft reviews.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

@@ -120,3 +120,15 @@ jobs:
             dist/AFKLocker-*-setup.exe
             dist/AFKLocker-*-portable.zip
             dist/SHA256SUMS.txt
+
+      # For the maintainer to submit to winget by hand; nothing is sent from here.
+      - name: Write winget manifests
+        shell: pwsh
+        run: ./tools/New-WingetManifest.ps1 -Setup (Resolve-Path dist/AFKLocker-*-setup.exe)
+
+      - name: Keep winget manifests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: winget-manifests
+          path: build/winget/*.yaml
+          if-no-files-found: error

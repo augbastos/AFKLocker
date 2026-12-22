@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -93,6 +94,75 @@ namespace AFKLocker.Tests
             Assert.Equal(1, CheckVersion("## [1.2.3] - Unreleased", "-Tag v1.2.3"), "unreleased");
             Assert.Equal(0, CheckVersion("## [1.2.3] - 2026-01-31", "-Tag v1.2.3"), "dated");
             Assert.Equal(0, CheckVersion("## [1.2.3] - Unreleased", ""), "without a tag, work in progress passes");
+        }
+
+        // Runs the real script on a dummy setup file; returns the exit code and what it wrote, by file name.
+        private static int WingetManifests(string setupName, Dictionary<string, string> written)
+        {
+            string work = Path.Combine(Path.GetTempPath(), "afklocker-winget-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(work);
+                string setup = Path.Combine(work, setupName);
+                File.WriteAllText(setup, "abc");
+                string output = Path.Combine(work, "out");
+                var start = new ProcessStartInfo("pwsh.exe", "-NoProfile -NonInteractive -File \"" +
+                    Path.Combine(CiWorkflowTests.Root, "tools", "New-WingetManifest.ps1") +
+                    "\" -Setup \"" + setup + "\" -OutputDirectory \"" + output + "\"")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                using (var process = Process.Start(start))
+                {
+                    if (!process.WaitForExit(30000))
+                    {
+                        process.Kill();
+                        throw new AssertionException("New-WingetManifest.ps1 timed out.");
+                    }
+                    if (Directory.Exists(output))
+                        foreach (string file in Directory.GetFiles(output))
+                            written[Path.GetFileName(file)] = File.ReadAllText(file);
+                    return process.ExitCode;
+                }
+            }
+            finally
+            {
+                Directory.Delete(work, true);
+            }
+        }
+
+        [Test("The winget manifests carry the repository version, the file hash and the release address")]
+        private static void WingetManifestContents()
+        {
+            string version = Regex.Match(Read("installer/AFKLocker.iss"), "#define AppVersion +\"(.+)\"").Groups[1].Value;
+            var written = new Dictionary<string, string>();
+            Assert.Equal(0, WingetManifests("AFKLocker-" + version + "-setup.exe", written), "exit code");
+            Assert.Equal(3, written.Count, "three files");
+            foreach (string manifest in written.Values)
+                Assert.True(manifest.Contains("PackageVersion: '" + version + "'\n"), "version in every file");
+            string installer = written["AugustoBastos.AFKLocker.installer.yaml"];
+            foreach (string required in new[] {
+                // SHA-256 of "abc".
+                "InstallerSha256: BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD\n",
+                "InstallerUrl: https://github.com/augbastos/AFKLocker/releases/download/v" + version +
+                    "/AFKLocker-" + version + "-setup.exe\n",
+                "InstallerType: inno\n", "Scope: user\n", "Custom: /CURRENTUSER\n",
+                "ProductCode: '{7C4E1F2A-9B3D-4E6F-8A15-2D7C4B9E0A33}_is1'\n" })
+                Assert.True(installer.Contains(required), "installer manifest: " + required);
+            Assert.True(written["AugustoBastos.AFKLocker.locale.en-US.yaml"].Contains("License: MIT\n"), "licence");
+            Assert.True(Read(".github/workflows/release.yml").Contains("./tools/New-WingetManifest.ps1 -Setup"),
+                "the release writes them too");
+        }
+
+        [Test("No winget manifest is written for a setup file of another version")]
+        private static void WingetManifestRefusal()
+        {
+            var written = new Dictionary<string, string>();
+            Assert.Equal(1, WingetManifests("AFKLocker-0.0.1-setup.exe", written), "refused");
+            Assert.Equal(0, written.Count, "nothing written");
         }
 
         [Test("A release carries its changelog section as the notes")]
