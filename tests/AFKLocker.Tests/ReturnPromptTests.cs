@@ -104,6 +104,36 @@ namespace AFKLocker.Tests
             }
         }
 
+        [Test("the window grows to fit the summary, at the normal and at a larger font, and renders to PNG files")]
+        private static void GrowsWithTheSummary()
+        {
+            const string summary = AfkSession.ProtectedMessage + "\r\n\r\n" +
+                "Away for 7 h 42 min.\r\nThe screens lit up at least 3 times while the PC was locked.\r\n" +
+                "The PC slept 2 times.\r\nIt ran on battery for 12 min.\r\n" + AfkSession.LowBatteryLine;
+            foreach (bool large in new[] { false, true })
+            {
+                using (ReturnPromptWindow prompt = Hidden())
+                using (var font = new Font("Segoe UI", 14F))
+                {
+                    prompt.Show(AfkSession.ProtectedMessage, false);
+                    if (large) prompt.FormForTest.Font = font;
+                    Size before = prompt.FormForTest.ClientSize;
+                    prompt.Show(summary, false); // a second unlock reuses the window
+
+                    Control label = FindLabel(prompt.FormForTest);
+                    Control layout = label.Parent, button = layout.Controls[1];
+                    string at = large ? "at a larger font" : "at the normal font";
+                    Assert.True(prompt.FormForTest.ClientSize.Height > before.Height, "taller " + at);
+                    Assert.True(label.Size == label.PreferredSize, "the whole text " + at);
+                    Assert.True(button.Top >= label.Bottom, "the button is below the text " + at);
+                    Assert.True(layout.ClientRectangle.Contains(label.Bounds) && layout.ClientRectangle.Contains(button.Bounds) &&
+                        prompt.FormForTest.ClientRectangle.Contains(layout.Bounds), "nothing is cut " + at);
+                    Assert.False(prompt.FormForTest.Visible, "never visible");
+                    Render(prompt.FormForTest, large ? "prompt-summary-large.png" : "prompt-summary.png");
+                }
+            }
+        }
+
         private static Control FindLabel(Control root)
         {
             foreach (Control child in root.Controls)

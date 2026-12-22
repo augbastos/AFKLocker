@@ -420,6 +420,7 @@ namespace AFKLocker.Core
         private readonly int _lowBatteryPercent;
 
         private DisplayBlankPolicy _policy;
+        private AbsenceSummary _summary;
         private DisplayNotificationWindow _window;
         private Timer _tick;
         private Timer _burst;
@@ -480,11 +481,18 @@ namespace AFKLocker.Core
             get { return _lockConfirmed; }
         }
 
+        /// <summary>What happened so far, for the "I'm back" window.</summary>
+        internal string Summary
+        {
+            get { return _summary.ToString(); }
+        }
+
         public bool Start()
         {
             if (_running) return true;
 
             _policy = new DisplayBlankPolicy(SafeLastInput(), _mode, _clock);
+            _summary = new AbsenceSummary(_clock);
             _running = true;
             _stateKnown = false;
 
@@ -546,6 +554,7 @@ namespace AFKLocker.Core
         private void OnTick()
         {
             if (!_running) return;
+            _summary.Tick();
             ReconcileLockState();
             if (!_running) return;
             if (ObserveInput()) return;
@@ -597,13 +606,16 @@ namespace AFKLocker.Core
             if (!_running) return;
             bool first = !_lockConfirmed;
             _lockConfirmed = true;
+            _summary.Locked();
             Apply(_policy.HandleLocked());
             if (first) Raise(LockConfirmed);
         }
 
         private void OnUnlocked()
         {
-            if (_running) Apply(_policy.HandleUnlocked());
+            if (!_running) return;
+            _summary.Unlocked();
+            Apply(_policy.HandleUnlocked());
         }
 
         private bool ObserveInput()
@@ -630,6 +642,7 @@ namespace AFKLocker.Core
             if (!_running) return;
             _lastState = state;
             _stateKnown = true;
+            _summary.Display(state);
             if (state == DisplayState.On && ObserveInput()) return;
             Apply(_policy.HandleDisplayState(state, _policy.SessionLocked));
         }
@@ -646,12 +659,15 @@ namespace AFKLocker.Core
 
         void IDisplayEventSink.OnResume()
         {
-            if (_running) Apply(_policy.HandleResume());
+            if (!_running) return;
+            _summary.Resumed();
+            Apply(_policy.HandleResume());
         }
 
         void IDisplayEventSink.OnPowerSource(int source)
         {
             _onBattery = source == 1; // PoDc; PoHot (2, a UPS) is not the laptop battery
+            if (_running) _summary.PowerSource(_onBattery);
             ApplyBattery();
         }
 

@@ -329,6 +329,16 @@ and the remote tool leave it. Hiding the local screen during a remote session,
 or relocking on disconnect, belongs to the remote tool. If the window cannot be
 created, protected AFK ends on the unlock rather than leaving no way back.
 
+The summary in that window comes from `AbsenceSummary`, which only counts events the session already
+gets and leaves a line out when they cannot prove it. A light-up is a change from off to on after a
+confirmed lock. One that is still on at the unlock and began less than two minutes before it is the
+person signing in, and is not counted; neither is one in the first two minutes after the lock, when
+Windows lights a monitor for the lock screen, unless it stays on. A monitor can light up while Windows still calls the display
+off, so with no light-up the line says only what Windows reported. If the screens went dark late or
+never, that line is left out and any count becomes "at least". Sleep is counted from resume messages;
+if Windows sends none, the line says only that. Time on battery is added up by the once-a-second
+tick, which leaves out the time asleep.
+
 Lock state comes from `SessionSwitch` events and, once a second, from
 `WTSQuerySessionInformation(WTSSessionInfoEx)`, because a lock that completed
 before the subscription (the lid path, where the helper locked first) sends no

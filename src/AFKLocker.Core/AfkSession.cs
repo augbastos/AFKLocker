@@ -67,6 +67,8 @@ namespace AFKLocker.Core
             "and locks it again after 5 idle minutes.\r\n\r\n" +
             "Press I'm back when you are at the PC.";
 
+        internal const string LowBatteryLine = "Low battery: AFKLocker stopped keeping it awake.";
+
         internal const string UnconfirmedLockMessage =
             "Windows never confirmed the lock: this PC may be\r\n" +
             "unlocked. Press Win+L to lock it. AFKLocker also\r\n" +
@@ -92,6 +94,7 @@ namespace AFKLocker.Core
         private SessionSwitchEventHandler _unlockWait;
         private EventWaitHandle _returned;
         private bool _holdsPower;
+        private bool _gavePowerBack;
         private bool _returnConfirmed;
         private bool _sawAwayUnlocked;
         private bool _restored;
@@ -280,12 +283,15 @@ namespace AFKLocker.Core
         /// <summary>Protected AFK: the session was unlocked, AFK goes on.</summary>
         internal void OnReturnOffered()
         {
-            ShowPrompt(_screens.LockSeen ? ProtectedMessage : UnconfirmedLockMessage, false);
+            ShowPrompt(_screens.LockSeen
+                ? ProtectedMessage + "\r\n\r\n" + _screens.Summary + (_gavePowerBack ? "\r\n" + LowBatteryLine : "")
+                : UnconfirmedLockMessage, false);
         }
 
         /// <summary>Low battery: Windows' own battery actions apply again; the screens stay dark.</summary>
         internal void OnLowBattery()
         {
+            if (_holdsPower) _gavePowerBack = true; // the lid path never kept it awake
             try
             {
                 _power.Release();

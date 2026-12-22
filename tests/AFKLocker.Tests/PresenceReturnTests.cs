@@ -95,7 +95,12 @@ namespace AFKLocker.Tests
             public AfkSession Session;
             public bool Finished;
 
-            public Rig(AfkMode mode, bool withPrompt)
+            public Rig(AfkMode mode, bool withPrompt) : this(mode, withPrompt, true)
+            {
+            }
+
+            /// <param name="lockSession">False: the lid path, which leaves power alone.</param>
+            public Rig(AfkMode mode, bool withPrompt, bool lockSession)
             {
                 FakePowerConfiguration power = Power;
                 power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Sleep);
@@ -105,7 +110,7 @@ namespace AFKLocker.Tests
                     withPrompt ? (Func<IReturnPrompt>)delegate { return prompt; } : null, LockState);
                 Session = AfkSession.Start(Locker, new FakeDisplayController(), new FakeInputMonitor(),
                     new TemporaryPowerMode(power, new FakeExecutionState(), SnapshotPath),
-                    null, new AfkRecovery(SignIn, @"C:\Tools\AFKLocker.exe"), true, options);
+                    null, new AfkRecovery(SignIn, @"C:\Tools\AFKLocker.exe"), lockSession, options);
                 Session.Finished += delegate { Finished = true; };
             }
 
@@ -409,13 +414,42 @@ namespace AFKLocker.Tests
             using (var rig = new Rig(AfkMode.Protected, true))
             {
                 rig.Session.OnReturnOffered();
-                Assert.True(rig.Prompt.LastMessage.Contains("never confirmed the lock"), rig.Prompt.LastMessage);
+                Assert.Equal(AfkSession.UnconfirmedLockMessage, rig.Prompt.LastMessage, "nothing about an absence behind a lock");
             }
             using (var rig = new Rig(AfkMode.Protected, true))
             {
                 ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest(); // Windows reports locked
                 rig.Session.OnReturnOffered();
-                Assert.Equal(AfkSession.ProtectedMessage, rig.Prompt.LastMessage, "after a lock");
+                Assert.True(rig.Prompt.LastMessage.StartsWith(
+                    AfkSession.ProtectedMessage + "\r\n\r\nAway for less than a minute.\r\n"), rig.Prompt.LastMessage);
+                Assert.False(rig.Prompt.LastMessage.Contains(AfkSession.LowBatteryLine), "the battery was fine");
+            }
+        }
+
+        [Test("injected: the protected prompt says when low battery ended the keep-awake hold, also after mains power returns")]
+        private static void PromptReportsLowBattery()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true))
+            {
+                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest();
+                rig.Session.ScreensForTest.OnPowerSource(1);
+                rig.Session.ScreensForTest.OnBatteryPercent(5);
+                rig.Session.ScreensForTest.OnPowerSource(0);
+                rig.Session.OnReturnOffered();
+                Assert.True(rig.Prompt.LastMessage.EndsWith("\r\n" + AfkSession.LowBatteryLine), rig.Prompt.LastMessage);
+            }
+        }
+
+        [Test("injected: a session that never held power does not say it stopped keeping the PC awake")]
+        private static void LidSessionDoesNotReportLowBattery()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true, false))
+            {
+                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest();
+                rig.Session.ScreensForTest.OnPowerSource(1);
+                rig.Session.ScreensForTest.OnBatteryPercent(5);
+                rig.Session.OnReturnOffered();
+                Assert.False(rig.Prompt.LastMessage.Contains(AfkSession.LowBatteryLine), rig.Prompt.LastMessage);
             }
         }
 

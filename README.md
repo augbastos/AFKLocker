@@ -68,6 +68,9 @@ For long absences where you may unlock the PC from a distance:
 - Input, opening the lid and unlocking **do not end** AFK.
 - After an unlock, a small **I'm back** window appears on the desktop. Pressing it ends protected
   AFK; closing it only minimizes it. Nothing else does, except AFKSwitch if you turn that on (below).
+- The window also sums up the absence so far: how long it was, whether the screens lit up while the PC
+  was locked, whether it slept, and any time on battery. It is based on what Windows reports, leaves
+  out what it cannot know, and is not saved anywhere.
 - An unlocked session is **locked again** when you close the lid, or after 5 minutes with no input.
 - If that window cannot be shown, protected AFK ends on the unlock instead, as in standard mode.
 

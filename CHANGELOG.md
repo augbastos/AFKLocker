@@ -17,6 +17,8 @@ sleep or monitor change.
 - **Protected AFK** (Setup, off by default): input, opening the lid and unlocking no longer end AFK.
   An **I'm back** window on the signed-in desktop ends it, and an unlocked session is locked again
   when you close the lid or after 5 idle minutes.
+- **A summary of the absence** in the **I'm back** window: how long you were away, whether the screens lit
+  up while the PC was locked, whether it slept, and any time on battery or low battery. Nothing is saved.
 - **AFKSwitch presence** (Setup, off by default): marks you away in AFKSwitch once the lock is
   confirmed, and back when you press **I'm back**. Marking yourself back in AFKSwitch on the unlocked PC
   counts as **I'm back**; a change made while it is locked does not.

@@ -59,6 +59,31 @@ namespace AFKLocker.Tests
                 }
             }
 
+            /// <summary>Two settings report each display change, so it always arrives twice.</summary>
+            public void Screens(DisplayState state)
+            {
+                Sink.OnDisplayState(state);
+                Sink.OnDisplayState(state);
+            }
+
+            /// <summary>Locked, and dark two seconds later.</summary>
+            public void LockAndDarken()
+            {
+                Windows.Locked = true;
+                Run(2);
+                Screens(DisplayState.Off);
+            }
+
+            /// <summary>The person wakes the screens and signs in, in ten seconds.</summary>
+            public void SignIn()
+            {
+                Input.Tick++;
+                Screens(DisplayState.On);
+                Run(8);
+                Windows.Locked = false;
+                Run(2);
+            }
+
             public void Dispose()
             {
                 Blanker.Dispose();
@@ -461,6 +486,185 @@ namespace AFKLocker.Tests
                 rig.Run(3600);
                 Assert.Equal(0, rig.Locker.LockCount, "the desktop stays as Windows leaves it");
                 Assert.Equal(asked, rig.Displays.TurnOffCount, "no more requests");
+            }
+        }
+
+        // --- the summary of the absence ------------------------------------------
+
+        private const int Minute = 60;
+        private const int Hour = 60 * Minute;
+
+        private static void Summary(Rig rig, params string[] lines)
+        {
+            Assert.Equal(string.Join("\r\n", lines), rig.Blanker.Summary, "the summary");
+        }
+
+        [Test("injected: the summary of a quiet night has no problems, and the person's own wake-up is not one")]
+        private static void SummaryOfAQuietNight()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true))
+            {
+                rig.Screens(DisplayState.On);
+                rig.Sink.OnPowerSource(0);
+                rig.LockAndDarken();
+                rig.Run(7 * Hour);
+                rig.Sink.OnTopologyChange(); // any device change: common, and no proof of a lit screen
+                rig.Run(42 * Minute);
+                rig.SignIn();
+
+                Assert.Equal(1, rig.ReturnOffered, "I'm back offered");
+                Summary(rig, "Away for 7 h 42 min.",
+                    "Windows reported the screens off while the PC was locked.",
+                    "Windows reported no sleep.");
+            }
+        }
+
+        [Test("injected: the summary counts relights, sleep and battery time once each, however often they are reported")]
+        private static void SummaryOfABadNight()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true))
+            {
+                rig.Screens(DisplayState.On);
+                rig.Sink.OnPowerSource(0);
+                rig.LockAndDarken();
+                for (int i = 0; i < 3; i++)
+                {
+                    rig.Run(Hour);
+                    rig.Screens(DisplayState.On);
+                    rig.Screens(DisplayState.Dimmed);
+                    rig.Run(2);
+                    rig.Screens(DisplayState.Off);
+                }
+                rig.SignIn();
+                Summary(rig, "Away for 3 h 0 min.",
+                    "The screens lit up 3 times while the PC was locked.",
+                    "Windows reported no sleep.");
+
+                rig.LockAndDarken();
+                rig.Sink.OnPowerSource(1);
+                rig.Sink.OnPowerSource(1);
+                rig.Run(5 * Minute);
+                for (int i = 0; i < 2; i++) // asleep on battery: that time is not running time
+                {
+                    rig.Now = rig.Now.AddHours(1);
+                    rig.Sink.OnResume();
+                    rig.Run(1);
+                    rig.Sink.OnResume();
+                    rig.Run(210);
+                }
+                rig.Sink.OnPowerSource(0);
+                rig.Sink.OnPowerSource(0);
+                rig.Run(Hour);
+                rig.SignIn();
+                Summary(rig, "Away for 6 h 12 min.",
+                    "The screens lit up 3 times while the PC was locked.",
+                    "The PC slept 2 times.",
+                    "It ran on battery for 12 min.");
+            }
+        }
+
+        [Test("injected: a second unlock shows the whole session, and light-ups while unlocked are not counted")]
+        private static void SummaryAtASecondUnlock()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true))
+            {
+                rig.Screens(DisplayState.On);
+                rig.LockAndDarken();
+                rig.Run(Hour);
+                rig.SignIn();
+                rig.Screens(DisplayState.Off);
+                rig.Run(Minute);
+                rig.Screens(DisplayState.On);
+                rig.Run(Minute);
+                rig.LockAndDarken();
+                rig.Run(Hour);
+                rig.SignIn();
+                Assert.Equal(2, rig.ReturnOffered, "offered at both unlocks");
+                Summary(rig, "Away for 2 h 2 min.",
+                    "Windows reported the screens off while the PC was locked.",
+                    "Windows reported no sleep.");
+
+                rig.LockAndDarken();
+                rig.Run(Hour);
+                rig.Screens(DisplayState.On); // and it stays lit until the person comes
+                rig.Run(Hour);
+                rig.SignIn();
+                Summary(rig, "Away for 4 h 2 min.",
+                    "The screens lit up 1 time while the PC was locked.",
+                    "Windows reported no sleep.");
+            }
+        }
+
+        [Test("injected: the lock screen lighting a monitor right after the lock is no light-up, unless it stays on")]
+        private static void SummaryAllowsForTheLockScreen()
+        {
+            foreach (bool staysOn in new[] { false, true })
+            {
+                using (var rig = new Rig(AfkMode.Protected, true))
+                {
+                    rig.Screens(DisplayState.On);
+                    rig.LockAndDarken();
+                    rig.Screens(DisplayState.On);
+                    rig.Run(staysOn ? Hour : 3);
+                    rig.Screens(DisplayState.Off);
+                    rig.Run(7 * Hour);
+                    rig.SignIn();
+                    Assert.Equal(!staysOn, rig.Blanker.Summary.Contains("Windows reported the screens off"), rig.Blanker.Summary);
+                    Assert.False(rig.Blanker.Summary.Contains("lit up"), rig.Blanker.Summary);
+                }
+            }
+        }
+
+        [Test("injected: a short lock before the night does not cost the line about the screens")]
+        private static void SummaryAfterAShortLock()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true))
+            {
+                rig.Screens(DisplayState.On);
+                rig.Windows.Locked = true;
+                rig.Run(20);
+                rig.SignIn();
+                rig.LockAndDarken();
+                rig.Run(7 * Hour);
+                rig.SignIn();
+                Assert.True(rig.Blanker.Summary.Contains("Windows reported the screens off"), rig.Blanker.Summary);
+            }
+        }
+
+        [Test("the summary works in the first minutes after Windows starts, when its clock is near zero")]
+        private static void SummaryRightAfterStartup()
+        {
+            DateTime now = DateTime.MinValue.AddSeconds(40);
+            var summary = new AbsenceSummary(delegate { return now; });
+            summary.Locked();
+            summary.Display(DisplayState.Off);
+            now = now.AddSeconds(50);
+            summary.Unlocked();
+            Assert.True(summary.ToString().StartsWith("Away for less than a minute."), summary.ToString());
+        }
+
+        [Test("injected: the summary does not call the screens off when they went dark late or never")]
+        private static void SummaryLeavesOutTheUnknown()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true)) // never dark
+            {
+                rig.Screens(DisplayState.On);
+                rig.Run(30);
+                rig.SignIn();
+                Summary(rig, "Away for less than a minute.", "Windows reported no sleep.");
+            }
+            using (var rig = new Rig(AfkMode.Protected, true)) // dark much later than the lock
+            {
+                rig.Screens(DisplayState.On);
+                rig.Run(Hour);
+                rig.Screens(DisplayState.Off);
+                rig.Run(Hour);
+                rig.Screens(DisplayState.On);
+                rig.Run(2);
+                rig.Screens(DisplayState.Off);
+                rig.SignIn();
+                Summary(rig, "Away for 2 h 0 min.",
+                    "The screens lit up at least 1 time while the PC was locked.", "Windows reported no sleep.");
             }
         }
     }
