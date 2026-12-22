@@ -48,7 +48,8 @@ def _parser():
     lock.add_argument("--keep-awake", action="store_true",
                       help="hold an idle/sleep inhibitor until the session is unlocked")
     lock.add_argument("--hold-lid", action="store_true",
-                      help="Linux, with --keep-awake: also ask logind to ignore the lid switch (may be refused)")
+                      help="Linux, with --keep-awake: also ask logind to ignore the lid switch (may be refused; "
+                           "no effect on KDE Plasma)")
     lock.add_argument("--display-off", action="store_true",
                       help="after a confirmed lock, ask for the display to turn off")
     lock.add_argument("--timeout", type=float, default=10.0, metavar="SECONDS",
@@ -170,13 +171,13 @@ def _lock(adapter, system, args, presence, say, warn):
     signalled = False
     if args.signal_afkswitch:
         signalled = _signal_away(adapter, presence, say, warn)
-    handle = _start_keep_awake(adapter, system, args, say, warn) if args.keep_awake else None
+    holds = _start_keep_awake(adapter, system, args, say, warn) if args.keep_awake else []
     if args.display_off:
         _display_off(adapter, system, say, warn)
     say(PRIVACY_LINE)
-    if handle is None:
+    if not holds:
         return 0
-    return _hold(adapter, system, handle, signalled, say, warn)
+    return _hold(adapter, system, holds, signalled, say, warn)
 
 
 def _signal_away(adapter, presence, say, warn):
@@ -206,36 +207,59 @@ def _signal_away(adapter, presence, say, warn):
 
 
 def _start_keep_awake(adapter, system, args, say, warn):
+    """The inhibitor children now running, empty when there is no hold."""
+    desktop = adapter.desktop if adapter.name == "linux" else None
+    hold_lid = args.hold_lid and adapter.name == "linux"
     if args.hold_lid and adapter.name != "linux":
         warn("warning: --hold-lid exists only on Linux; ignored")
-    argv = adapter.inhibit_argv(hold_lid=args.hold_lid and adapter.name == "linux")
+    elif hold_lid and desktop == "kde":
+        warn("warning: --hold-lid has no effect on KDE Plasma, which runs the lid action itself; "
+             "set it in Plasma's power settings")
+        hold_lid = False
+    argv = adapter.inhibit_argv(hold_lid=hold_lid)
     if not argv:
         warn("warning: keep-awake is not available here; the lock is unaffected")
-        return None
+        return []
     low = adapter.low_battery()
     if low is not None:
         warn("warning: keep-awake not taken: on battery at %d%% (it is given back at %d%%), so the "
              "system's own low-battery action applies. The lock is unaffected." % (low, LOW_BATTERY_PERCENT))
-        return None
+        return []
     try:
         handle = system.spawn(argv)
     except OSError as exc:
         warn("warning: keep-awake could not start (%s); the lock is unaffected" % (exc.strerror or "error"))
-        return None
+        return []
+    second_argv = adapter.desktop_inhibit_argv() if desktop == "gnome" else None
+    second = None
+    if second_argv:
+        try:
+            second = system.spawn(second_argv)
+        except OSError:
+            pass  # reported below as not confirmed
     system.sleep(0.5)
     code = handle.poll()
     if code is not None:
+        if second:
+            _release(second)
         warn("warning: keep-awake ended at start (exit %s), possibly refused by policy; "
              "it is not held. The lock is unaffected." % code)
-        return None
+        return []
+    if second and second.poll() is not None:
+        second = None
+    unconfirmed = desktop == "gnome" and not (second and adapter.verify_desktop_inhibit() is True)
     listed = adapter.verify_inhibit(getattr(handle, "pid", None))
     if listed is True:
-        say("keep-awake: held (the system lists the inhibitor)")
+        say("keep-awake: %s (the system lists the inhibitor)" % ("logind only" if unconfirmed else "held"))
     elif listed is False:
         warn("warning: keep-awake: the process runs but the system does not list it; do not rely on it")
     else:
         say("keep-awake: requested (the system could not confirm it)")
-    return handle
+    if unconfirmed:
+        warn("warning: keep-awake: GNOME's automatic suspend is not confirmed held off (%s), so this "
+             "computer may still suspend" % ("gnome-session did not confirm it" if second_argv
+                                             else "gnome-session-inhibit not found"))
+    return [handle, second] if second else [handle]
 
 
 def _display_off(adapter, system, say, warn):
@@ -256,21 +280,21 @@ def _display_off(adapter, system, say, warn):
         say("display-off: requested (not verifiable here)")
 
 
-def _hold(adapter, system, handle, signalled, say, warn):
-    """Hold the inhibitor, polling the lock every 5 s, until it is unlocked or the battery is low."""
+def _hold(adapter, system, holds, signalled, say, warn):
+    """Hold the inhibitors, polling the lock every 5 s, until it is unlocked or the battery is low."""
     unknown_reported = False
     remind = " Run 'back' to mark yourself back in AFKSwitch." if signalled else ""
     try:
         while True:
             system.sleep(5)
-            if handle.poll() is not None:
+            if any(h.poll() is not None for h in holds):
                 unlocked = adapter.lock_state()[0] is False
                 warn("warning: the keep-awake inhibitor ended; no longer holding. %s%s"
                      % ("The session is unlocked." if unlocked else "The session may still be locked.", remind))
                 return 0
             state, _how = adapter.lock_state()
             if state is False:
-                _release(handle)
+                _release(*holds)
                 say("unlocked: keep-awake released.%s Nothing is marked back automatically." % remind)
                 return 0
             if state is None and not unknown_reported:
@@ -278,7 +302,7 @@ def _hold(adapter, system, handle, signalled, say, warn):
                 warn("warning: the lock state cannot be read now; still holding")
             low = adapter.low_battery()
             if low is not None:
-                _release(handle)
+                _release(*holds)
                 locked = "The session is locked." if state else "The lock state cannot be read now."
                 say("low battery: on battery at %d%% and discharging; keep-awake released and no longer watching, "
                     "so the system's own low-battery action applies. %s%s Nothing is marked back "
@@ -288,19 +312,20 @@ def _hold(adapter, system, handle, signalled, say, warn):
         say("interrupted: keep-awake released. The session is not unlocked by this.")
         return 0
     finally:
-        _release(handle)
+        _release(*holds)
 
 
-def _release(handle):
-    try:
-        if handle.poll() is None:
-            handle.terminate()
-            try:
-                handle.wait(5)
-            except Exception:
-                handle.kill()
-    except OSError:
-        pass
+def _release(*holds):
+    for handle in holds:
+        try:
+            if handle.poll() is None:
+                handle.terminate()
+                try:
+                    handle.wait(5)
+                except Exception:
+                    handle.kill()
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------- back --
@@ -310,6 +335,8 @@ def _back(adapter, presence, say, warn):
         state, how = adapter.lock_state()
         if state is True:
             return "the session is verified locked (%s)" % how
+        if adapter.desktop_locked():
+            return "your desktop session is verified locked (logind LockedHint)"
         if adapter.maybe_locked():
             return "the screensaver reports active, so the session may be locked"
         return None

@@ -87,7 +87,7 @@ namespace AFKLocker.Core
         private bool _powerReleased;
 
         public DisplayBlankPolicy(uint inputAtStart)
-            : this(inputAtStart, AfkMode.Standard, delegate { return DateTime.UtcNow; })
+            : this(inputAtStart, AfkMode.Standard, AfkClock.Now)
         {
         }
 
@@ -351,6 +351,27 @@ namespace AFKLocker.Core
         }
     }
 
+    /// <summary>
+    /// The time AFK decisions are measured in: since Windows started, sleep
+    /// included. The PC's calendar clock can be set back in the middle of an
+    /// absence, and the relock would then wait that much longer.
+    /// </summary>
+    internal static class AfkClock
+    {
+        [DllImport("kernel32.dll")]
+        private static extern ulong GetTickCount64();
+
+        public static DateTime Now()
+        {
+            return new DateTime((long)GetTickCount64() * TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        }
+
+        internal static double TicksForTest()
+        {
+            return GetTickCount64();
+        }
+    }
+
     public interface IUserInputMonitor
     {
         uint LastInputTick { get; }
@@ -418,7 +439,7 @@ namespace AFKLocker.Core
 
         /// <param name="locker">Used only by protected AFK to lock again when idle. May be null.</param>
         /// <param name="lockState">Reports whether the session is locked. May be null (events only).</param>
-        /// <param name="clock">UTC clock; null for the real one.</param>
+        /// <param name="clock">Null for the real one, <see cref="AfkClock"/>.</param>
         /// <param name="lowBatteryPercent">Battery level that gives power back to Windows; negative for never.</param>
         public DisplayBlanker(IDisplayController displays, IUserInputMonitor input, AfkMode mode,
             ISessionLocker locker, ISessionLockState lockState, Func<DateTime> clock, int lowBatteryPercent)
@@ -430,7 +451,7 @@ namespace AFKLocker.Core
             _mode = mode;
             _locker = locker;
             _lockState = lockState;
-            _clock = clock ?? delegate { return DateTime.UtcNow; };
+            _clock = clock ?? AfkClock.Now;
             _lowBatteryPercent = lowBatteryPercent;
         }
 

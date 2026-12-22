@@ -150,6 +150,22 @@ namespace AFKLocker.Core
         /// <summary>Exit code the watcher uses when it cannot read its settings.</summary>
         public const int ExitCodeSettingsUnreadable = 6;
 
+        /// <summary>
+        /// Passed by <see cref="Start"/>, where someone is waiting to hear that a
+        /// feature cannot work. The sign-in entry does not pass it.
+        /// </summary>
+        public const string EveryFeatureFlag = "every-feature";
+
+        /// <summary>
+        /// At sign-in, another program holding the key must not also cost the
+        /// lid lock or the tray icon. The helper then runs without signalling
+        /// Ready, which Setup shows and repairs.
+        /// </summary>
+        public static bool MayRunWithoutHotkey(HelperFeatures features, bool everyFeature)
+        {
+            return !everyFeature && (features & ~HelperFeatures.GlobalHotkey) != HelperFeatures.None;
+        }
+
         private static readonly TimeSpan DefaultReadyTimeout = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
@@ -341,6 +357,7 @@ namespace AFKLocker.Core
                     process = Process.Start(new ProcessStartInfo
                     {
                         FileName = watcherPath,
+                        Arguments = "--" + EveryFeatureFlag,
                         UseShellExecute = false,
                         CreateNoWindow = true,
                         WorkingDirectory = Path.GetDirectoryName(watcherPath) ?? string.Empty

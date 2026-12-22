@@ -127,9 +127,10 @@ Display timeouts are never changed.
 ## Upgrade, rollback and uninstall
 
 - **Upgrade:** end any AFK session, then run the new installer over the old one. Settings and power
-  backups in `%LOCALAPPDATA%\AFKLocker` are not touched, and installing switches nothing on. Open
-  **AFKLocker Setup** once afterwards: it starts the background helper again if your settings need
-  it and it is not running.
+  backups in `%LOCALAPPDATA%\AFKLocker` are not touched, and installing switches nothing on. The
+  installer, silent or not, starts the background helper again when your saved settings need it. If
+  you ran the installer itself as administrator it may not: then open **AFKLocker Setup** normally
+  once, and it starts the helper.
 - **Rollback:** run the older installer over the newer one. An older version ignores settings it does
   not know. If you then change a setting in it, the newer options are dropped from the file and are
   off again after the next upgrade.

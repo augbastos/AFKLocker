@@ -44,8 +44,39 @@ sleep or monitor change.
 - A lock that Windows accepts but never completes is no longer treated as a lock: standard AFK
   ends and says so, also when input ended it first, and protected AFK shows **I'm back** and tries again.
 - Setup no longer reads the lid setting an open AFK session holds for the moment as already configured.
+- While AFK is active, Setup refuses changes that would end it or put the lid setting back too early:
+  the lock mode, the hotkey, the tray icon and **Restore previous**.
+- "Also keep running on battery" now shows what is applied when Setup opens, and unticking it puts the
+  battery settings back. Before, it always opened unticked and could not be turned off on its own.
+- The hotkey box no longer takes Tab, Esc, Enter, a letter or another typing key alone as the hotkey.
+  Tab moves on, Esc leaves the box, Backspace and Delete clear it. A key you saved before still works.
+- On smaller screens Setup stays on the screen and its buttons can be reached, and a change made while
+  it is scrolled no longer leaves a gap. Keyboard lighting moved to the left column.
+- Setup's Tab order follows the window, and Enter on an option no longer closes it.
+- Apply uses the power plan that is active at that moment, instead of switching back to the one that
+  was active when Setup opened.
+- Switching a feature while the settings file cannot be read no longer resets the other settings.
+- Setup says correctly whether Automatic is still on after a failed change, says when its power settings
+  are still applied in Manual mode, and shows the helper's state as soon as a feature needs it.
+- **Diagnostics** no longer reports failures on a working Manual, tray or hotkey setup, or a pass when the
+  helper they need is not running. The lid test counts only real changes, says that Automatic mode
+  still locks, and its result is always in the exported report.
 - Uninstalling while an AFK session is open keeps its sign-in recovery entry, so the lid setting still
   comes back.
+- When another program holds the hotkey at sign-in, locking on lid close and the tray icon keep
+  working. Before, the helper stopped, and opening Setup then switched all three off.
+- A damaged AFK recovery file, as a power cut can leave, no longer keeps every later AFK session
+  from holding the lid. It is set aside.
+- Starting AFKLocker again while protected AFK is active no longer needs one **I'm back** for each
+  start: one ends them all.
+- Changing the PC clock no longer delays the 5-minute lock in protected AFK.
+- The **I'm back** window can no longer be closed for good by another program that closes windows.
+- The hotkey and the tray icon lock at once during an open AFK session, before its keyboard lights
+  are restored.
+- After an upgrade, silent or not, the installer starts the background helper again when your settings
+  need it, instead of leaving it closed until the next sign-in.
+- The uninstaller asks about power settings only when AFKLocker saved some, and when the helper will
+  not stop it says so instead of naming a startup entry that was already removed.
 
 ## [0.7.0] - 2026-11-07
 

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
@@ -29,6 +30,12 @@ namespace AFKLocker.Core
         /// <summary>Null: lock state is known from session events only.</summary>
         public ISessionLockState LockState { get; private set; }
 
+        /// <summary>
+        /// The event every AFKLocker program of this Windows session shares, so
+        /// one "I'm back" ends them all. Null: this session ends alone.
+        /// </summary>
+        public string ReturnEventName { get; set; }
+
         /// <summary>The options a user chose in Setup, wired to Windows.</summary>
         public static AfkOptions FromSettings(AutoLockSettings settings)
         {
@@ -36,7 +43,10 @@ namespace AFKLocker.Core
                 return new AfkOptions(AfkMode.Standard, null, null, new WindowsSessionLockState());
             IPresenceSignal signal = settings.AfkSwitchSignal ? AfkSwitchSignal.ForCurrentUser() : null;
             return new AfkOptions(settings.AfkMode, signal,
-                delegate { return new ReturnPromptWindow(); }, new WindowsSessionLockState());
+                delegate { return new ReturnPromptWindow(); }, new WindowsSessionLockState())
+            {
+                ReturnEventName = @"Local\AFKLocker.Returned"
+            };
         }
     }
 
@@ -80,6 +90,7 @@ namespace AFKLocker.Core
         private IReturnPrompt _prompt;
         private Task _away;
         private SessionSwitchEventHandler _unlockWait;
+        private EventWaitHandle _returned;
         private bool _holdsPower;
         private bool _returnConfirmed;
         private bool _sawAwayUnlocked;
@@ -95,6 +106,7 @@ namespace AFKLocker.Core
             _lighting = lighting;
             _recovery = recovery;
             _options = options;
+            OpenSharedReturn();
         }
 
         public event EventHandler Finished;
@@ -204,6 +216,24 @@ namespace AFKLocker.Core
             {
                 session.Dispose();
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Starting AFKLocker again does not end protected AFK that is still
+        /// open, so two sessions can wait for the same person.
+        /// </summary>
+        private void OpenSharedReturn()
+        {
+            if (_options.ReturnEventName == null) return;
+            try
+            {
+                _returned = new EventWaitHandle(false, EventResetMode.ManualReset, _options.ReturnEventName);
+                _returned.Reset(); // a new absence: an earlier return is not about this one
+            }
+            catch (Exception)
+            {
+                // Each session then ends with its own button.
             }
         }
 
@@ -318,16 +348,23 @@ namespace AFKLocker.Core
         /// <summary>
         /// The user marking themselves back in the other product counts as
         /// "I'm back", but only when the whole change, away and then back, was
-        /// seen on an unlocked session. One made while locked ends nothing.
+        /// seen on an unlocked session. One made while locked ends nothing. The
+        /// button of another AFKLocker session counts too.
         /// </summary>
         internal void WatchForReturn()
         {
-            if (_finished || _options.Signal == null) return;
+            if (_finished) return;
             if (SafeIsLocked() != false)
             {
                 _sawAwayUnlocked = false;
                 return;
             }
+            if (_returned != null && _returned.WaitOne(0))
+            {
+                OnPromptConfirmed();
+                return;
+            }
+            if (_options.Signal == null) return;
             bool? away = _options.Signal.ShowsAway();
             if (away == true) _sawAwayUnlocked = true;
             else if (away == false && _sawAwayUnlocked) OnPromptConfirmed();
@@ -464,6 +501,12 @@ namespace AFKLocker.Core
             if (_finished) return;
             _finished = true;
             ReleaseReturnUi();
+            if (_returned != null)
+            {
+                if (_returnConfirmed) _returned.Set();
+                _returned.Dispose();
+                _returned = null;
+            }
 
             EventHandler handler = Finished;
             if (handler != null) handler(this, EventArgs.Empty);

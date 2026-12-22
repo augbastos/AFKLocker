@@ -585,9 +585,7 @@ namespace AFKLocker.Core
         /// <summary>Switches automatic locking on, leaving the hotkey as it is.</summary>
         public AutoLockResult Enable()
         {
-            AutoLockSettings desired = GetSettings();
-            desired.Mode = LockMode.Automatic;
-            return Apply(desired);
+            return Change(delegate(AutoLockSettings s) { s.Mode = LockMode.Automatic; });
         }
 
         /// <summary>
@@ -597,17 +595,39 @@ namespace AFKLocker.Core
         /// </summary>
         public AutoLockResult SetHotkey(bool enabled, HotkeyBinding binding)
         {
-            AutoLockSettings desired = GetSettings();
-            desired.HotkeyEnabled = enabled;
-            desired.Hotkey = binding ?? HotkeyBinding.Empty;
-            return Apply(desired);
+            return Change(delegate(AutoLockSettings s)
+            {
+                s.HotkeyEnabled = enabled;
+                s.Hotkey = binding ?? HotkeyBinding.Empty;
+            });
         }
 
         /// <summary>Switches the tray icon on or off, leaving everything else as it is.</summary>
         public AutoLockResult SetTrayIcon(bool enabled)
         {
-            AutoLockSettings desired = GetSettings();
-            desired.TrayIconEnabled = enabled;
+            return Change(delegate(AutoLockSettings s) { s.TrayIconEnabled = enabled; });
+        }
+
+        /// <summary>
+        /// Applies one change on top of the saved settings. Strict load, not
+        /// GetSettings: an unreadable file read as the defaults and written back
+        /// would erase the user's other settings.
+        /// </summary>
+        private AutoLockResult Change(Action<AutoLockSettings> change)
+        {
+            AutoLockSettings desired;
+            try
+            {
+                desired = _settings.Load().Clone();
+            }
+            catch (Exception ex)
+            {
+                return new AutoLockResult(false, AutoLockFailure.SettingsWriteFailed,
+                    "The settings could not be read, so nothing was changed: " + ex.Message,
+                    false, null);
+            }
+
+            change(desired);
             return Apply(desired);
         }
 
@@ -702,9 +722,7 @@ namespace AFKLocker.Core
         /// </summary>
         public AutoLockResult Disable()
         {
-            AutoLockSettings desired = GetSettings();
-            desired.Mode = LockMode.Manual;
-            return Apply(desired);
+            return Change(delegate(AutoLockSettings s) { s.Mode = LockMode.Manual; });
         }
 
         /// <summary>
@@ -881,7 +899,7 @@ namespace AFKLocker.Core
                 AutoLockResult disabled = StandDown(SwitchedOff(stored));
                 return new AutoLockResult(false, AutoLockFailure.WatcherMissing,
                     "The background features were switched off: the helper program is missing.",
-                    true, disabled.Residue);
+                    false, disabled.Residue);
             }
 
             // Something is missing. Re-applying the stored settings puts the
@@ -892,13 +910,22 @@ namespace AFKLocker.Core
             AutoLockResult repaired = Apply(stored);
             if (repaired.Success) return repaired;
 
+            // Another program holds the key: that costs the hotkey, not the rest.
+            AutoLockSettings withoutHotkey = stored.Clone();
+            withoutHotkey.HotkeyEnabled = false;
+            if (repaired.Failure == AutoLockFailure.HotkeyUnavailable
+                && withoutHotkey.RequiredFeatures != HelperFeatures.None
+                && Apply(withoutHotkey).Success)
+                return new AutoLockResult(false, repaired.Failure,
+                    "The hotkey was switched off and everything else works: " + repaired.Message, false, null);
+
             AutoLockResult fallback = StandDown(SwitchedOff(stored));
             var combined = new List<string>(repaired.Residue);
             foreach (string item in fallback.Residue) combined.Add(item);
 
             return new AutoLockResult(false, repaired.Failure,
                 "The background features could not be restored and have been switched off: "
-                + repaired.Message, true, combined);
+                + repaired.Message, false, combined);
         }
 
         /// <summary>

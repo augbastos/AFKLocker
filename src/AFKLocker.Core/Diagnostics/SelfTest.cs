@@ -97,10 +97,10 @@ namespace AFKLocker.Core.Diagnostics
 
             CheckEnvironment(report, options);
             PowerSnapshot snapshot = CheckPower(report);
-            CheckAfkLocker(report, snapshot);
+            AutoLockStatus status = CheckAfkLocker(report, snapshot);
 
             if (options.TestWatcherLifecycle)
-                TestWatcherLifecycle(report);
+                TestWatcherLifecycle(report, status);
             else
                 report.Add("Watcher lifecycle", "watcher.lifecycle", "Watcher start/stop test",
                     CheckOutcome.NotTested, "Not run. Enable it in Diagnostics to test the handshake.");
@@ -241,13 +241,23 @@ namespace AFKLocker.Core.Diagnostics
             ReportSetting(report, snapshot, PowerSettings.SleepDc, "Sleep timeout (on battery)", false);
             ReportSetting(report, snapshot, PowerSettings.HibernateAc, "Hibernate (plugged in)", false);
 
-            ReadinessReport readiness = ReadinessEvaluator.Evaluate(snapshot);
-            report.Add(Section, "power.readiness", "Ready for closed-lid operation",
-                readiness.IsReady ? CheckOutcome.Pass : CheckOutcome.Fail,
-                readiness.Summary);
-            report.Fact("power.closedLidReady", readiness.IsReady);
-
             return snapshot;
+        }
+
+        /// <summary>
+        /// Whether the power plan can be left alone with the lid closed. Only
+        /// Automatic mode depends on that; in Manual it is information.
+        /// </summary>
+        private static void ReportReadiness(DiagnosticReport report, PowerSnapshot snapshot, LockMode mode)
+        {
+            ReadinessReport readiness = ReadinessEvaluator.Evaluate(snapshot);
+            bool needed = mode == LockMode.Automatic;
+            report.Add("Power", "power.readiness", "Ready for closed-lid operation",
+                !needed ? CheckOutcome.Info : readiness.IsReady ? CheckOutcome.Pass : CheckOutcome.Fail,
+                needed ? readiness.Summary
+                       : "Nothing to configure in Manual mode - an AFK session keeps the PC awake with "
+                         + "the lid closed while it is active.");
+            report.Fact("power.closedLidReady", readiness.IsReady);
         }
 
         private static string DescribeScheme(Guid scheme)
@@ -288,11 +298,13 @@ namespace AFKLocker.Core.Diagnostics
 
         // -------------------------------------------------------- afklocker ---
 
-        private void CheckAfkLocker(DiagnosticReport report, PowerSnapshot snapshot)
+        /// <returns>What was found, or null when the settings could not be read.</returns>
+        private AutoLockStatus CheckAfkLocker(DiagnosticReport report, PowerSnapshot snapshot)
         {
             const string Section = "AFKLocker";
 
             AutoLockSettings settings;
+            bool readable = true;
             try
             {
                 settings = _settings.Load();
@@ -302,12 +314,14 @@ namespace AFKLocker.Core.Diagnostics
             catch (Exception ex)
             {
                 settings = new AutoLockSettings();
+                readable = false;
                 report.Add(Section, "afk.settings", "Settings readable", CheckOutcome.Fail,
                     _redactor.Redact(ex.Message));
             }
 
             LockMode mode = settings.Mode;
             report.Fact("afklocker.lockMode", mode.ToString());
+            if (snapshot != null) ReportReadiness(report, snapshot, mode);
 
             try
             {
@@ -331,22 +345,12 @@ namespace AFKLocker.Core.Diagnostics
             report.Fact("watcher.installed", watcherInstalled);
 
             WatcherState state = SafeWatcherState();
-            report.Add(Section, "afk.watcherState", "Watcher state",
-                WatcherOutcome(mode, state), DescribeWatcherState(state));
-            report.Fact("watcher.state", state.ToString());
-            report.Fact("watcher.ready", state == WatcherState.Ready);
 
             // The old check was "does this string contain AFKLockerWatcher.exe",
             // which happily accepted an entry left behind by an older install in
             // a folder that no longer exists. It looked healthy and started
             // nothing.
             AutostartInspection autostart = AutostartInspector.Inspect(_autostart, _watcherPath);
-
-            report.Add(Section, "afk.autostart", "Autostart",
-                AutostartOutcome(settings, autostart.State),
-                DescribeAutostart(autostart));
-            report.Fact("autostart.state", autostart.State.ToString());
-            report.Fact("autostart.correct", autostart.State == AutostartState.Correct);
 
             var status = new AutoLockStatus
             {
@@ -359,6 +363,18 @@ namespace AFKLocker.Core.Diagnostics
                 WatcherState = state,
                 WatcherInstalled = watcherInstalled
             };
+
+            report.Add(Section, "afk.watcherState", "Watcher state",
+                WatcherOutcome(status.HelperRequired, state),
+                DescribeWatcherState(state, status.HelperPurpose));
+            report.Fact("watcher.state", state.ToString());
+            report.Fact("watcher.ready", state == WatcherState.Ready);
+
+            report.Add(Section, "afk.autostart", "Autostart",
+                AutostartOutcome(settings, autostart.State),
+                DescribeAutostart(autostart));
+            report.Fact("autostart.state", autostart.State.ToString());
+            report.Fact("autostart.correct", autostart.State == AutostartState.Correct);
 
             CheckHotkey(report, settings);
 
@@ -375,6 +391,8 @@ namespace AFKLocker.Core.Diagnostics
                         advice == AutoLockWarning.NoLidReported ? CheckOutcome.Fail : CheckOutcome.Warning,
                         AutoLockAdvisor.Describe(advice));
             }
+
+            return readable ? status : null;
         }
 
         private WatcherState SafeWatcherState()
@@ -389,19 +407,23 @@ namespace AFKLocker.Core.Diagnostics
             }
         }
 
-        private static CheckOutcome WatcherOutcome(LockMode mode, WatcherState state)
+        // Whether a helper should be running follows from the features switched
+        // on, not from the lock mode: a tray or hotkey helper is Manual mode.
+        private static CheckOutcome WatcherOutcome(bool helperRequired, WatcherState state)
         {
-            if (mode == LockMode.Manual)
+            if (!helperRequired)
                 return state == WatcherState.NotRunning ? CheckOutcome.Pass : CheckOutcome.Warning;
             return state == WatcherState.Ready ? CheckOutcome.Pass : CheckOutcome.Fail;
         }
 
-        private static string DescribeWatcherState(WatcherState state)
+        private static string DescribeWatcherState(WatcherState state, string purpose)
         {
             switch (state)
             {
-                case WatcherState.Ready: return "Running and listening for lid events";
-                case WatcherState.Starting: return "Running, but not yet listening for lid events";
+                case WatcherState.Ready:
+                    return purpose == null ? "Running, though nothing switched on needs it"
+                                           : "Running and ready for " + purpose;
+                case WatcherState.Starting: return "Running, but not yet ready";
                 case WatcherState.Unhealthy: return "Unhealthy - a readiness signal outlived its process";
                 default: return "Not running";
             }
@@ -513,7 +535,7 @@ namespace AFKLocker.Core.Diagnostics
         /// because it was on when the test began would be worse than no
         /// diagnostic at all.
         /// </summary>
-        private void TestWatcherLifecycle(DiagnosticReport report)
+        private void TestWatcherLifecycle(DiagnosticReport report, AutoLockStatus status)
         {
             const string Section = "Watcher lifecycle";
 
@@ -527,6 +549,16 @@ namespace AFKLocker.Core.Diagnostics
 
             WatcherState before = SafeWatcherState();
             bool wasRunning = before != WatcherState.NotRunning;
+            string purpose = status == null ? null : status.HelperPurpose;
+
+            // With nothing switched on the helper exits at once, by design.
+            if (!wasRunning && status != null && !status.HelperRequired)
+            {
+                report.Add(Section, "watcher.lifecycle", "Watcher start/stop test", CheckOutcome.NotApplicable,
+                    "Nothing that is switched on needs the helper, so there is nothing to start.");
+                report.Fact("watcher.lifecycleTest", "NotApplicable");
+                return;
+            }
 
             try
             {
@@ -534,7 +566,7 @@ namespace AFKLocker.Core.Diagnostics
                 {
                     report.Add(Section, "watcher.alreadyRunning", "Watcher already running",
                         before == WatcherState.Ready ? CheckOutcome.Pass : CheckOutcome.Warning,
-                        DescribeWatcherState(before));
+                        DescribeWatcherState(before, purpose));
                     report.Fact("watcher.lifecycleTest", before == WatcherState.Ready ? "Pass" : "Warning");
                     return;
                 }
@@ -561,7 +593,7 @@ namespace AFKLocker.Core.Diagnostics
                 WatcherState state = SafeWatcherState();
                 report.Add(Section, "watcher.ready", "Watcher reports READY",
                     state == WatcherState.Ready ? CheckOutcome.Pass : CheckOutcome.Fail,
-                    DescribeWatcherState(state));
+                    DescribeWatcherState(state, purpose));
 
                 bool stopped = _watcher.Stop(TimeSpan.FromSeconds(5));
                 report.Add(Section, "watcher.stop", "Watcher stops on request",

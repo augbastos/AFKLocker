@@ -68,6 +68,7 @@ namespace AFKLocker.Core
         public void Show(string message, bool canDismiss)
         {
             _canDismiss = canDismiss;
+            if (_form != null && _form.IsDisposed) Dispose(); // something closed it: the way back returns
             if (_form == null) Build();
             _text.Text = message;
             if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
@@ -83,6 +84,7 @@ namespace AFKLocker.Core
 
         private void Build()
         {
+            _closingOnPurpose = false;
             _form = new Form
             {
                 Text = "AFKLocker",
@@ -130,8 +132,9 @@ namespace AFKLocker.Core
                 Raise(Dismissed);
                 return false;
             }
-            // The way back is never lost to the X; Windows closing it is not the user.
-            if (reason != CloseReason.UserClosing) return false;
+            // The way back is never lost to the X or to another program asking the
+            // window to close. Only Windows or this program ending takes it.
+            if (reason == CloseReason.WindowsShutDown || reason == CloseReason.ApplicationExitCall) return false;
             _form.WindowState = FormWindowState.Minimized;
             return true;
         }

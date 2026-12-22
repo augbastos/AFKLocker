@@ -78,15 +78,14 @@ namespace AFKLocker.Setup
         }
 
         /// <summary>
-        /// Claims the keys the dialog would otherwise eat.
-        ///
-        /// Without this, Tab moves focus, Escape closes the window and the arrow
-        /// keys walk the controls - so those keys could never be bound, which is
-        /// a silent and confusing limitation rather than an honest one.
+        /// Claims the keys the dialog would otherwise eat, so that Ctrl+Left can
+        /// be bound and Escape leaves the box rather than closing the window.
+        /// Tab and Shift+Tab stay with the dialog: someone moving through Setup
+        /// with the keyboard has to be able to get past this box.
         /// </summary>
         protected override bool IsInputKey(Keys keyData)
         {
-            return true;
+            return (keyData & ~Keys.Shift) != Keys.Tab;
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -97,7 +96,7 @@ namespace AFKLocker.Setup
             // Windows treats them as menu keys. Binding Alt+something is
             // perfectly reasonable, so they are handled rather than passed on.
             const int WM_SYSKEYDOWN = 0x0104;
-            if (msg.Msg == WM_SYSKEYDOWN)
+            if (msg.Msg == WM_SYSKEYDOWN && keyData != CloseWindow)
             {
                 CaptureCombination(keyData);
                 return true;
@@ -106,11 +105,29 @@ namespace AFKLocker.Setup
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        /// <summary>Alt+F4 is never captured: it belongs to the window.</summary>
+        private const Keys CloseWindow = Keys.Alt | Keys.F4;
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            CaptureCombination(e.KeyData);
+            if (e.KeyData == CloseWindow) return;
+
             e.Handled = true;
             e.SuppressKeyPress = true;
+
+            if (!e.Control && !e.Alt && e.KeyCode == Keys.Escape)
+            {
+                if (Parent != null) Parent.SelectNextControl(this, true, true, true, true);
+                return;
+            }
+
+            if (!e.Control && !e.Alt && (e.KeyCode == Keys.Back || e.KeyCode == Keys.Delete))
+            {
+                Choose(HotkeyBinding.Empty);
+                return;
+            }
+
+            CaptureCombination(e.KeyData);
         }
 
         /// <summary>
@@ -122,16 +139,23 @@ namespace AFKLocker.Setup
         {
             Keys key = keyData & Keys.KeyCode;
 
+            // On the way to a combination, not a choice yet.
+            if (key == Keys.ControlKey || key == Keys.ShiftKey || key == Keys.Menu
+                || key == Keys.LWin || key == Keys.RWin)
+                return;
+
             HotkeyModifiers modifiers = HotkeyModifiers.None;
             if ((keyData & Keys.Control) != 0) modifiers |= HotkeyModifiers.Control;
             if ((keyData & Keys.Alt) != 0) modifiers |= HotkeyModifiers.Alt;
             if ((keyData & Keys.Shift) != 0) modifiers |= HotkeyModifiers.Shift;
 
-            // A modifier pressed on its own is shown rather than swallowed, so
-            // holding Ctrl on the way to Ctrl+L does not look like nothing is
-            // happening. HotkeyBinding decides it is not usable, and the form
-            // says why.
-            var candidate = new HotkeyBinding(modifiers, (uint)key);
+            // Whether it makes a sensible hotkey is HotkeyBinding's call, and the
+            // form says why when it does not.
+            Choose(new HotkeyBinding(modifiers, (uint)key));
+        }
+
+        private void Choose(HotkeyBinding candidate)
+        {
             if (candidate.Equals(_binding)) return;
 
             _binding = candidate;

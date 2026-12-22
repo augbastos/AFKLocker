@@ -72,7 +72,7 @@ namespace AFKLocker.Core
                 if (!IsReady)
                     return "Not ready - Windows would still suspend this machine";
                 return Checks.Any(c => c.Status == CheckStatus.Warning)
-                    ? "Ready for AFKLocker - with notes below"
+                    ? "Ready for AFKLocker - with notes above"
                     : "Ready for AFKLocker";
             }
         }

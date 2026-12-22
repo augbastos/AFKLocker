@@ -187,7 +187,7 @@ learns immediately rather than waiting out the full timeout:
 |---|---|
 | 2 | Could not register for lid notifications |
 | 3 | Another helper already holds this session |
-| 4 | Windows would not reserve the hotkey - usually another application has it |
+| 4 | Windows would not reserve the hotkey - usually another application has it. At sign-in the helper stays, without signalling Ready, when it also has the lid or the tray icon to look after |
 | 5 | Nothing is switched on, so there was nothing to do |
 
 Code 5 matters more than it looks. A helper launched with no features enabled that sat there
@@ -217,8 +217,11 @@ What was measured on a real machine rather than assumed:
   no hand-written list of forbidden combinations: the API is asked, and its answer is shown.
 - **The one case Windows does not catch** is a bare modifier. `RegisterHotKey` accepts
   `VK_CONTROL`, `VK_SHIFT`, `VK_MENU` and `VK_LWIN` as the key, and then nothing ever fires. That
-  looks configured and is not, so `HotkeyBinding` refuses it - the only behaviour-based rule in the
-  code, and it exists because the API says yes when it should say no.
+  looks configured and is not, so `HotkeyBinding` refuses it.
+- **Windows does not object to Enter, Tab or a bare letter** either, and each of them would lock the
+  PC on every press, in every program. Setup takes a key without `Ctrl`, `Alt` or `Win` only when it
+  does not type, edit or move a cursor: Menu, the F keys, Pause, Scroll Lock and media keys. That
+  applies to new choices, so a key saved by an older version keeps working.
 
 Setup asks Windows before saving, by registering the candidate and releasing it in the same
 breath, so a conflict is a sentence at configuration time rather than a helper that will not start
@@ -339,6 +342,10 @@ is written on a thread-pool thread after the first confirmed lock; back only
 after **I'm back**, and only if the file still holds the generation AFKLocker
 wrote, so a change the user made in AFKSwitch meanwhile wins. The signal is one
 instance per process, so an activation replaced by a newer one keeps the claim.
+
+Every AFKLocker session of one Windows sign-in shares the event `Local\AFKLocker.Returned`. A
+confirmed return sets it, so sessions left open by an earlier start end too; each new session clears
+it first.
 
 One thing is read back. While the **I'm back** window exists, the state is read
 once a second, and a change from away to back counts as pressing the button. Both
@@ -531,6 +538,10 @@ killed in Task Manager, a cleanup tool removed the startup entry, a crash left a
 repairing it there means the window shows a working machine instead of a puzzle. If automatic mode
 cannot be restored, it converges to manual and clean rather than leaving the machine in between.
 
+A repair, like any change to the mode, hotkey or tray icon, restarts the helper, and the helper may be
+the process running an open AFK session. So while a session holds the lid setting, Setup repairs
+nothing and refuses those changes and Restore previous, instead of ending the session without a word.
+
 ## Diagnostics: everything the user chooses to share, nothing else
 
 `SelfTest` is deliberately free of any UI, so every path - including the awkward ones - is driven
@@ -616,6 +627,8 @@ event, repeats, opening, an already-locked session - so each one is a test rathe
 - **First value wins.** `RecordOriginal` refuses to overwrite an existing entry. Running Setup a
   second time must not record the values AFKLocker itself just wrote, or restore would "restore"
   the machine to the configured state.
+- **Battery on its own.** Unticking "Also keep running on battery" and applying puts back only the
+  battery values from the backup, and drops them from it. A value the user changed since is kept.
 - **Saved before writing.** If a write fails halfway through, the record of the original state
   already exists on disk.
 
@@ -656,11 +669,16 @@ That relaunched window is deliberately narrower than the one it came from. A pro
 `Process.Start` inherits its parent's token, so a helper launched from there would run as
 administrator for the rest of the session — holding a global hotkey registration and locking the
 session with rights it has no use for. `WatcherController.Start` refuses outright when the calling
-process is elevated, which is the single line the helper can be launched from; and
+process is elevated, which is the single line the programs can launch the helper from; and
 `AutoLockManager` stands aside before that refusal can be reached, because a refusal arriving
 mid-transaction would look like "automatic mode is broken" and be grounds to switch the user's
 features off. So the elevated window writes power settings and nothing else, and says so where the
 mode and hotkey controls would otherwise be.
 
+After installing, silently or not, the installer starts the helper as the person who started it,
+because an upgrade closes it to replace its file; the helper exits at once when the saved settings
+need none. An installer that was itself started as administrator skips this.
+
 Uninstall asks whether to restore the power settings rather than doing it silently, because
-"leave my machine configured this way, just remove the shortcut" is a legitimate answer.
+"leave my machine configured this way, just remove the shortcut" is a legitimate answer. It only
+asks when a power backup exists.

@@ -91,6 +91,8 @@ function Install-AndCheck([string]$installer) {
     }
     Confirm-That (-not (Test-Path "$desktop\AFKLocker Display Off.lnk")) 'optional shortcut stays off'
     Confirm-That (Test-Path "$menu\command") 'right-click menu entry'
+    # The installer starts the helper, which leaves at once when the settings need none.
+    Wait-Process -Name AFKLockerWatcher -Timeout 30 -ErrorAction SilentlyContinue
     Confirm-That (-not (Test-SwitchedOn)) 'installing switched on no helper or startup entry'
     $app
 }

@@ -93,6 +93,7 @@ namespace AFKLocker.Core
                 // the first process remains responsible for restoring the plan.
                 if (_ownsPowerValues)
                 {
+                    SetAsideDamagedSnapshot(); // it must not refuse every AFK session from now on
                     RestoreStaleSnapshot();
                     Guid scheme = _power.GetActiveScheme();
                     PowerBackup snapshot = CaptureOriginals(scheme);
@@ -214,8 +215,29 @@ namespace AFKLocker.Core
             _power.ApplyScheme(snapshot.Scheme);
         }
 
+        /// <summary>True when a snapshot nobody can read was there. It is kept beside the real one.</summary>
+        private bool SetAsideDamagedSnapshot()
+        {
+            if (!File.Exists(_snapshotPath)) return false;
+            try
+            {
+                PowerBackup.Deserialize(File.ReadAllText(_snapshotPath, Encoding.UTF8));
+                return false;
+            }
+            catch (BackupFormatException)
+            {
+                File.Delete(_snapshotPath + ".damaged");
+                File.Move(_snapshotPath, _snapshotPath + ".damaged");
+                return true;
+            }
+        }
+
         private void RestoreStaleSnapshot()
         {
+            if (SetAsideDamagedSnapshot())
+                throw new PowerConfigurationException(
+                    "The saved lid settings were damaged and could not be read. Check in Windows' power "
+                    + "settings what closing the lid does.");
             if (!File.Exists(_snapshotPath)) return;
 
             PowerBackup snapshot = PowerBackup.Deserialize(

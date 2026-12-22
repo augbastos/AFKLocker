@@ -23,6 +23,14 @@ namespace AFKLocker.Setup
         private const int EdgeMargin = 16;
         private const string IssuesUrl = "https://github.com/augbastos/AFKLocker/issues/new";
 
+        private const string LidTestPrompt =
+            "This checks whether Windows tells AFKLocker about the lid on this machine.\r\n\r\n"
+            + "Close the lid and open it again when the next window appears. The test itself only "
+            + "listens, but in Automatic mode the running AFKLocker helper will lock this PC when "
+            + "the lid closes.\r\n\r\n"
+            + "If this machine has no lid, or its lid device is disabled, nothing will be "
+            + "detected and the test will say so.";
+
         private readonly Func<SelfTestOptions, DiagnosticReport> _runSelfTest;
         private readonly Func<LidDetectionTest> _createLidTest;
 
@@ -37,6 +45,7 @@ namespace AFKLocker.Setup
         private readonly Button _closeButton = new Button();
 
         private DiagnosticReport _report;
+        private LidDetectionTest _lidTest;   // the last one run, kept for later self-tests
 
         public DiagnosticsForm(Func<SelfTestOptions, DiagnosticReport> runSelfTest,
             Func<LidDetectionTest> createLidTest)
@@ -52,7 +61,6 @@ namespace AFKLocker.Setup
             Font = new Font("Segoe UI", 9F);
             BackColor = Color.White;
             ClientSize = new Size(720, 580);
-            MinimumSize = new Size(620, 440);
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
 
@@ -117,6 +125,14 @@ namespace AFKLocker.Setup
                 intro, _testWatcher, _includeDevice, _output,
                 _runButton, _lidButton, _exportButton, _copyButton, _reportButton, _closeButton
             });
+
+            // Never narrower than the button row, whose width depends on the font.
+            int rowWidth = _reportButton.Right + 8 + _closeButton.Width + EdgeMargin;
+            MinimumSize = new Size(SizeFromClientSize(new Size(rowWidth, 0)).Width, 440);
+            ClientSizeChanged += delegate
+            {
+                intro.MaximumSize = new Size(ClientSize.Width - (EdgeMargin * 2), 0);
+            };
         }
 
         /// <summary>
@@ -155,7 +171,8 @@ namespace AFKLocker.Setup
                     TestWatcherLifecycle = _testWatcher.Checked,
                     IncludeDeviceModel = _includeDevice.Checked
                 });
-                _output.Text = _report.ToText().Replace("\n", "\r\n");
+                if (_lidTest != null) _lidTest.RecordIn(_report);
+                ShowReport();
                 _exportButton.Enabled = true;
                 _copyButton.Enabled = true;
             }
@@ -172,16 +189,12 @@ namespace AFKLocker.Setup
 
         /// <summary>
         /// The interactive part: ask the user to move the lid and report what
-        /// Windows delivered. Never locks - the watcher is not involved.
+        /// Windows delivered. The test locks nothing itself, but a running Automatic
+        /// mode helper sees the same close and locks.
         /// </summary>
         private void OnLidTest(object sender, EventArgs e)
         {
-            if (MessageBox.Show(this,
-                    "This checks whether Windows tells AFKLocker about the lid on this machine.\r\n\r\n"
-                    + "Close the lid and open it again when the next window appears. Your session "
-                    + "will NOT be locked - this test only listens.\r\n\r\n"
-                    + "If this machine has no lid, or its lid device is disabled, nothing will be "
-                    + "detected and the test will say so.",
+            if (MessageBox.Show(this, LidTestPrompt,
                     "Test lid detection", MessageBoxButtons.OKCancel, MessageBoxIcon.Information)
                 != DialogResult.OK)
                 return;
@@ -195,8 +208,24 @@ namespace AFKLocker.Setup
             AppendLidResult(test);
         }
 
+        private void ShowReport()
+        {
+            _output.Text = _report.ToText().Replace("\n", "\r\n");
+        }
+
         private void AppendLidResult(LidDetectionTest test)
         {
+            _lidTest = test;
+            if (_report != null)
+            {
+                // Shown as part of the report, so the screen and the export agree.
+                test.RecordIn(_report);
+                ShowReport();
+                _output.SelectionStart = _output.TextLength;
+                _output.ScrollToCaret();
+                return;
+            }
+
             var text = new StringBuilder();
             text.AppendLine();
             text.AppendLine("Lid detection");
@@ -204,15 +233,6 @@ namespace AFKLocker.Setup
                 test.Outcome.ToString().ToUpperInvariant()));
             text.AppendLine("                   " + test.Detail);
             _output.AppendText(text.ToString());
-
-            if (_report != null)
-            {
-                _report.Add("Lid detection", "lid.detection", "Physical lid test",
-                    test.Outcome, test.Detail);
-                _report.Fact("lidTest.result", test.Outcome.ToString());
-                _report.Fact("lidTest.sawClose", test.SawClose);
-                _report.Fact("lidTest.sawOpen", test.SawOpen);
-            }
         }
 
         private void OnExport(object sender, EventArgs e)

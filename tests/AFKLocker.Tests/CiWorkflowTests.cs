@@ -56,7 +56,7 @@ namespace AFKLocker.Tests
                 Assert.True(Regex.IsMatch(action.Value, @"uses: actions/[\w-]+@[0-9a-f]{40} +# v[\d.]+$"), "immutable action: " + action.Value);
 
             string build = Job(workflow, "build");
-            Assert.True(build.Contains("runs-on: windows-latest\n    timeout-minutes: 2"), "Windows and original timeout");
+            Assert.True(build.Contains("runs-on: windows-latest\n    timeout-minutes: 5"), "Windows and bounded timeout");
             Assert.False(build.Contains("    if:"), "build is unconditional");
             Assert.True(build.Contains("run: ./tools/Build.ps1 -Test -Installer -Iscc \"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe\""), "installer build preserved");
             foreach (string step in new[] { "Check versions agree", "Verify icon assets are reproducible", "Upload build output" })

@@ -8,8 +8,8 @@
     of the three is an ordinary slip, and it produces an installer whose file
     name, Programs and Features entry and About text disagree.
 
-    Run on a tag, it also checks the tag matches, which is the case that
-    actually reaches other people.
+    Run on a tag, it also checks the tag matches and that its changelog heading
+    has a date, which is the case that actually reaches other people.
 
     This is a check, not a build step. It writes nothing and generates nothing.
 
@@ -67,8 +67,8 @@ $assembly      = Read-Single 'src/AssemblyVersion.cs' 'AssemblyVersion\("([0-9]+
 $fileVersion   = Read-Single 'src/AssemblyVersion.cs' 'AssemblyFileVersion\("([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+"\)' 'AssemblyFileVersion'
 $installer     = Read-Single 'installer/AFKLocker.iss' '#define\s+AppVersion\s+"([0-9]+\.[0-9]+\.[0-9]+)"' 'installer'
 
-# The newest released section in the changelog. [Unreleased] is skipped on
-# purpose: work in progress is allowed to sit above the last release.
+# The newest numbered section in the changelog. A plain [Unreleased] heading is
+# skipped: work in progress is allowed to sit above it. Only -Tag needs a date.
 $changelogPath = Join-Path $root 'CHANGELOG.md'
 $changelog = (Select-String -Path $changelogPath -Pattern '^##\s+\[([0-9]+\.[0-9]+\.[0-9]+)\]' |
               ForEach-Object { $_.Matches[0].Groups[1].Value } |
@@ -98,6 +98,11 @@ if ($Tag) {
 
     if ($tagVersion -ne $informational) {
         $problems += "tag $Tag does not match the assembly version $informational"
+    }
+
+    $dated = '^##\s+\[' + [regex]::Escape($tagVersion) + '\]\s+-\s+\d{4}-\d{2}-\d{2}\s*$'
+    if (-not (Select-String -Path $changelogPath -Pattern $dated -Quiet)) {
+        $problems += "CHANGELOG.md has no dated heading: ## [$tagVersion] - YYYY-MM-DD"
     }
 }
 

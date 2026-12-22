@@ -9,7 +9,7 @@ from fakes import Clock, Proc, Runner, SpyPresence, fake_system, hint, linux_env
 from afklocker import presence as P
 from afklocker.platforms import MAC_CGSESSION
 
-TOOLS = ("loginctl", "busctl", "systemd-inhibit", "xset")
+TOOLS = ("loginctl", "busctl", "systemd-inhibit", "gnome-session-inhibit", "xset")
 SYSTEMD = {"/run/systemd/system": ""}
 LOCK = ["loginctl", "lock-session", "2"]
 LIST = ["systemd-inhibit", "--list", "--no-pager"]
@@ -52,6 +52,8 @@ def gnome(latency=0.0, unlock_after=None, never=False, tools=TOOLS, session_type
     runner.on(["xdg-screensaver", "lock"], world.request)
     hint(runner, "2", lambda: (0, ("yes" if world.locked() else "no") + "\n", ""))
     runner.on(LIST, (0, "WHO UID USER PID COMM WHAT WHY MODE\nAFKLocker 1000 me 5151 systemd-inhibit idle:sleep why block\n", ""))
+    runner.on(["busctl", "--user", "call", "org.gnome.SessionManager", "/org/gnome/SessionManager",
+               "org.gnome.SessionManager", "IsInhibited", "u", "4"], (0, "b true\n", ""))
     procs = []
 
     def spawn(argv):
@@ -218,8 +220,8 @@ class KeepAwake(unittest.TestCase):
         spy = SpyPresence()
         code, out, err = run_cli(["lock", "--signal-afkswitch", "--keep-awake"], system, spy)
         self.assertEqual(code, 0)
-        self.assertEqual(len(procs), 1)
-        self.assertTrue(procs[0].terminated)
+        self.assertEqual(len(procs), 2)  # logind's hold and GNOME's
+        self.assertTrue(all(p.terminated for p in procs))
         self.assertGreaterEqual(system.clock.now - 1000.0, 20 * 3600)
         self.assertLess(system.clock.now - 1000.0, 20 * 3600 + 30)
         self.assertIn("keep-awake: held (the system lists the inhibitor)", out)

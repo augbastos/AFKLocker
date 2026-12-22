@@ -191,6 +191,14 @@ namespace AFKLocker.Tests
             return typeof(SelfTestTests).Assembly.Location;
         }
 
+        /// <summary>Settings that need a helper, so the lifecycle test has one to start.</summary>
+        private static FakeSettingsStore NeedsHelper()
+        {
+            var settings = new FakeSettingsStore();
+            settings.Save(new AutoLockSettings { TrayIconEnabled = true });
+            return settings;
+        }
+
         [Test("A healthy machine in manual mode passes")]
         private static void HealthyMachinePasses()
         {
@@ -297,7 +305,7 @@ namespace AFKLocker.Tests
             var watcher = new FakeWatcherProcess { State = WatcherState.NotRunning };
 
             DiagnosticReport report = Build(ReadyMachine(), new FakePowerInformation(),
-                new FakeSettingsStore(), new FakeAutostartRegistry(), watcher, ExistingFile())
+                NeedsHelper(), new FakeAutostartRegistry(), watcher, ExistingFile())
                 .Run(new SelfTestOptions { TestWatcherLifecycle = true });
 
             Assert.Equal(WatcherState.NotRunning, watcher.GetState(),
@@ -331,7 +339,7 @@ namespace AFKLocker.Tests
             };
 
             DiagnosticReport report = Build(ReadyMachine(), new FakePowerInformation(),
-                new FakeSettingsStore(), new FakeAutostartRegistry(), watcher, ExistingFile())
+                NeedsHelper(), new FakeAutostartRegistry(), watcher, ExistingFile())
                 .Run(new SelfTestOptions { TestWatcherLifecycle = true });
 
             Assert.Equal(CheckOutcome.Fail,
@@ -616,6 +624,7 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
+            provider.Emit(LidState.Opened);   // the position on registration
 
             provider.Emit(LidState.Closed);
             provider.Emit(LidState.Opened);
@@ -630,6 +639,7 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
+            provider.Emit(LidState.Opened);   // the position on registration
 
             provider.Emit(LidState.Closed);
 
@@ -663,6 +673,7 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
+            provider.Emit(LidState.Opened);   // the position on registration
             provider.Emit(LidState.Closed);
 
             // Nothing to assert against a locker, because the type does not have
@@ -677,6 +688,7 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
+            provider.Emit(LidState.Opened);   // the position on registration
             test.Stop();
 
             provider.Emit(LidState.Closed);

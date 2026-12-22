@@ -80,6 +80,36 @@ namespace AFKLocker.Core
             get { return Problem == null; }
         }
 
+        /// <summary>
+        /// Why this should not be chosen as a new hotkey, or null. Stricter than
+        /// <see cref="Problem"/>: Windows would happily reserve Enter or a bare
+        /// letter, and then every press of it in any program would lock the PC.
+        /// Only new choices are held to it, so a key saved by an older version
+        /// keeps working.
+        /// </summary>
+        public string NewChoiceProblem
+        {
+            get
+            {
+                const HotkeyModifiers Chord =
+                    HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Windows;
+
+                if (Problem != null || (Modifiers & Chord) != 0 || WorksAlone(VirtualKey)) return Problem;
+
+                return Describe() + " would lock the PC every time you press it in any program. "
+                    + "Hold Ctrl or Alt with it, or use a key that does not type, such as Menu or F9.";
+            }
+        }
+
+        /// <summary>Keys that neither type, edit nor move a cursor. Anything unlisted needs Ctrl, Alt or Win.</summary>
+        private static bool WorksAlone(uint virtualKey)
+        {
+            return virtualKey == 0x5D                               // Menu
+                || virtualKey == 0x13 || virtualKey == 0x91         // Pause, Scroll Lock
+                || (virtualKey >= 0x70 && virtualKey <= 0x87)       // F1-F24
+                || (virtualKey >= 0xA6 && virtualKey <= 0xB7);      // browser, volume, media and launch keys
+        }
+
         /// <summary>What the user sees: "Menu", "Ctrl + Alt + L".</summary>
         public string Describe()
         {

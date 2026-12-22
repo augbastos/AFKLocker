@@ -93,10 +93,10 @@ namespace AFKLocker.Watcher
             if (HasFlag(args, "help", "h", "?"))
                 return ShowHelp();
 
-            return RunHelper();
+            return RunHelper(HasFlag(args, WatcherController.EveryFeatureFlag));
         }
 
-        private static int RunHelper()
+        private static int RunHelper(bool everyFeature)
         {
             AutoLockSettings settings;
             try
@@ -188,13 +188,18 @@ namespace AFKLocker.Watcher
 
                     // --- hotkey, when it is switched on --------------------------
                     var hotkeys = new WindowsHotkeyRegistrar(helperWindow.Handle);
+                    bool hotkeyMissing = false;
                     try
                     {
                         if (wantsHotkey)
                         {
                             HotkeyRegistrationResult registration = hotkeys.Register(settings.Hotkey);
                             if (!registration.Success)
-                                return ExitHotkeyFailed;
+                            {
+                                if (!WatcherController.MayRunWithoutHotkey(features, everyFeature))
+                                    return ExitHotkeyFailed;
+                                hotkeyMissing = true;
+                            }
 
                             // Exactly what double-clicking the icon does, through
                             // exactly the same code. A second implementation of
@@ -245,8 +250,9 @@ namespace AFKLocker.Watcher
                             // Everything above succeeded: the slot is held, session
                             // tracking is live, the window exists, and every feature
                             // that was asked for is registered and working. Only now
-                            // is this helper able to do its job.
-                            readySignal.Set();
+                            // is this helper able to do its job. Without the
+                            // hotkey it never says so, and Setup repairs it.
+                            if (!hotkeyMissing) readySignal.Set();
 
                             Application.Run();
                         }
@@ -334,7 +340,12 @@ namespace AFKLocker.Watcher
             {
                 AfkSession previous = _current;
                 _current = null;
-                if (previous != null) previous.Dispose();
+                if (previous != null)
+                {
+                    // Lock before the clean-up: keyboard firmware can keep it busy for seconds.
+                    if (lockSession) LockNow();
+                    previous.Dispose();
+                }
 
                 AfkSession session = StartSession(lockSession);
                 if (session != null)
@@ -345,6 +356,18 @@ namespace AFKLocker.Watcher
                     {
                         if (ReferenceEquals(_current, adopted)) _current = null;
                     };
+                }
+            }
+
+            private void LockNow()
+            {
+                try
+                {
+                    _locker.Lock();
+                }
+                catch (Exception)
+                {
+                    // Starting the session below asks again.
                 }
             }
 

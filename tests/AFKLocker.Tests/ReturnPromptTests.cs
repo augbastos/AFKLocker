@@ -40,9 +40,9 @@ namespace AFKLocker.Tests
                 {
                     prompt.FormForTest.WindowState = FormWindowState.Normal;
                     bool cancelled = prompt.HandleClosingForTest(reason);
-                    if (reason == CloseReason.UserClosing)
+                    if (reason != CloseReason.WindowsShutDown && reason != CloseReason.ApplicationExitCall)
                     {
-                        Assert.True(cancelled, "the X is refused");
+                        Assert.True(cancelled, "the X, or another program asking it to close, is refused: " + reason);
                         Assert.Equal(FormWindowState.Minimized, prompt.FormForTest.WindowState, "it only minimizes");
                     }
                     else

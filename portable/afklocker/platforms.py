@@ -103,6 +103,9 @@ class _Base:
     def maybe_locked(self):
         return False
 
+    def desktop_locked(self):
+        return False
+
     def display_off_argv(self):
         return None, "not available on this platform"
 
@@ -184,12 +187,15 @@ class Linux(_Base):
         """XDG_SESSION_ID, else the user's primary session from logind (read-only)."""
         if not self._sid_done:
             self._sid_done = True
-            if self.s.which("loginctl") and self.s.uid is not None:
-                out = self._ok(["loginctl", "show-user", str(self.s.uid), "-p", "Display", "--value"])
-                value = (out or "").strip()
-                if value:
-                    self._sid = value
+            self._sid = self._display_session()
         return self._sid
+
+    def _display_session(self):
+        """The user's graphical session according to logind, or None."""
+        if self.s.which("loginctl") and self.s.uid is not None:
+            out = self._ok(["loginctl", "show-user", str(self.s.uid), "-p", "Display", "--value"])
+            return (out or "").strip() or None
+        return None
 
     def _session_type(self):
         env = self.s.environ
@@ -210,6 +216,9 @@ class Linux(_Base):
     def graphical(self):
         """A local graphical session: not a tty, not ssh, not headless."""
         return self.session_type in ("wayland", "x11", "mir") and not self.ssh
+
+    def _locked_hint(self, sid):
+        return _word(self._ok(["loginctl", "show-session", sid, "-p", "LockedHint", "--value"]))
 
     def _dbus(self, dest, path, iface, method):
         if self.s.which("busctl"):
@@ -250,8 +259,7 @@ class Linux(_Base):
         """(True|False|None, how). True/False only when the system said so."""
         sid = self.session_id()
         if sid and self.s.which("loginctl"):
-            out = self._ok(["loginctl", "show-session", sid, "-p", "LockedHint", "--value"])
-            value = _word(out)
+            value = self._locked_hint(sid)
             if value is not None:
                 return value, "logind LockedHint"
         return None, None
@@ -261,6 +269,14 @@ class Linux(_Base):
         mean only a screensaver or shield. Used only to refuse `back`."""
         probe = self._screensaver("GetActive")
         return bool(probe and _word(self._ok(probe)) is True)
+
+    def desktop_locked(self):
+        """True when this shell is outside the desktop (ssh, a text console) and logind says the
+        user's graphical session is locked. Used only to refuse `back`."""
+        if self.graphical():
+            return False
+        sid = self._display_session()
+        return bool(sid) and self._locked_hint(sid) is True
 
     # -- keep awake -----------------------------------------------------------
 
@@ -287,6 +303,24 @@ class Linux(_Base):
             if len(cols) > 3 and cols[0] == "AFKLocker" and cols[3] == str(pid):
                 return True
         return False
+
+    # gnome-session decides GNOME's automatic suspend from its own inhibitors, not from logind's,
+    # so GNOME needs a second hold.
+
+    def desktop_inhibit_argv(self):
+        if self.desktop != "gnome" or not self.s.which("gnome-session-inhibit"):
+            return None
+        return ["gnome-session-inhibit", "--app-id", "AFKLocker",
+                "--reason", "AFKLocker: this session is locked and left running", "--inhibit", "suspend",
+                self.s.python, "-I", "-c", _WATCH_PARENT, str(self.s.pid)]
+
+    def verify_desktop_inhibit(self):
+        """True when gnome-session says suspend is inhibited (flag 4)."""
+        probe = self._dbus("org.gnome.SessionManager", "/org/gnome/SessionManager",
+                           "org.gnome.SessionManager", "IsInhibited")
+        if not probe:
+            return None
+        return _word(self._ok(probe + (["u", "4"] if probe[0] == "busctl" else ["4"])))
 
     # -- display --------------------------------------------------------------
 
@@ -386,15 +420,20 @@ class Linux(_Base):
                        lid="unknown", keep_running_with_lid_closed=None)
         policy = self._lid_policy()
         keeps = None
-        if policy:
-            values = [v in _LID_KEEPS_RUNNING for v in policy.values()]
+        # an empty value is unset: HandleLidSwitchExternalPower then follows HandleLidSwitch
+        values = [v in _LID_KEEPS_RUNNING for v in policy.values() if v]
+        if values:
             keeps = True if all(values) else (False if not any(values) else None)
         note = ("lid present. AFKLocker only reads the logind lid policy and never changes it; "
                 "an idle/sleep inhibitor does not stop a lid-close suspend by default. "
                 "--hold-lid asks logind for a handle-lid-switch inhibitor, which may be refused.")
+        if self.desktop == "kde":
+            keeps = None
+            note = ("lid present. KDE Plasma runs the lid action itself, so the logind policy does not "
+                    "decide it and --hold-lid has no effect; set the lid action in Plasma's power settings.")
         if not policy:
             note += " The policy could not be read."
-        return cap(True, bool(policy), method, note, lid="present", lid_policy=policy,
+        return cap(True, bool(policy) and self.desktop != "kde", method, note, lid="present", lid_policy=policy,
                    keep_running_with_lid_closed=keeps)
 
     # -- remote ---------------------------------------------------------------
@@ -448,9 +487,15 @@ class Linux(_Base):
                        ", ".join(labels) if labels else None,
                        "requested through the desktop; confirmed only by the verification below"
                        if methods else "no lock command found")
+        held_by, how = "systemd-inhibit --what=idle:sleep", "listed by systemd-inhibit --list"
+        if self.desktop == "gnome" and self.desktop_inhibit_argv():
+            held_by += ", gnome-session-inhibit --inhibit suspend"
+            how += " and by gnome-session IsInhibited"
+        elif self.desktop == "gnome":
+            how += "; gnome-session-inhibit not found, so GNOME's automatic suspend may still suspend"
         inhibit = cap(self._systemd(), self._systemd(),
-                      "systemd-inhibit --what=idle:sleep" if self._systemd() else None,
-                      "held by a child that exits with AFKLocker; listed by systemd-inhibit --list"
+                      held_by if self._systemd() else None,
+                      "held by a child that exits with AFKLocker; " + how
                       if self._systemd() else "systemd/logind not found (chroot, container or non-systemd)")
         argv, why_not = self.display_off_argv()
         verifiable = bool(argv) and self.session_type == "x11" and bool(self.s.which("xset"))

@@ -92,6 +92,12 @@ jobs:
 
           Get-Content dist/SHA256SUMS.txt
 
+          # This version's changelog section becomes the release notes.
+          $section = "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)"
+          $notes = [regex]::Match((Get-Content CHANGELOG.md -Raw), $section).Groups[1].Value.Trim()
+          if (-not $notes) { throw "CHANGELOG.md has no section for $version" }
+          Set-Content "$env:RUNNER_TEMP/release-notes.md" $notes -Encoding utf8
+
       # Lets anyone verify these exact files were produced by this workflow,
       # from this repository, at this commit - independently of whether an
       # Authenticode certificate is configured.
@@ -109,6 +115,7 @@ jobs:
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           draft: false
+          body_path: ${{ runner.temp }}/release-notes.md
           files: |
             dist/AFKLocker-*-setup.exe
             dist/AFKLocker-*-portable.zip

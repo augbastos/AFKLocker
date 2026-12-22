@@ -73,28 +73,4 @@ namespace AFKLocker.Core
         /// <summary>What the other product shows now: away, not away, or null when it cannot be told.</summary>
         bool? ShowsAway();
     }
-
-    /// <summary>The default: the integration is switched off.</summary>
-    public sealed class NoPresenceSignal : IPresenceSignal
-    {
-        public PresenceSignalResult Away()
-        {
-            return new PresenceSignalResult(PresenceSignalOutcome.Unchanged, "presence signalling is off");
-        }
-
-        public PresenceSignalResult Back()
-        {
-            return new PresenceSignalResult(PresenceSignalOutcome.Unchanged, "presence signalling is off");
-        }
-
-        public bool WroteAway
-        {
-            get { return false; }
-        }
-
-        public bool? ShowsAway()
-        {
-            return null;
-        }
-    }
 }

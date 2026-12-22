@@ -313,6 +313,41 @@ namespace AFKLocker.Tests
                 "and the entry now points at this installation");
         }
 
+        [Test("a key another program holds costs only the hotkey: the lid lock and the tray icon stay")]
+        private static void BusyHotkeyCostsOnlyTheHotkey()
+        {
+            const HelperFeatures all = HelperFeatures.LidLock | HelperFeatures.GlobalHotkey | HelperFeatures.TrayIcon;
+            Assert.True(WatcherController.MayRunWithoutHotkey(all, false), "at sign-in the helper stays");
+            Assert.False(WatcherController.MayRunWithoutHotkey(all, true), "Setup is told instead");
+            Assert.False(WatcherController.MayRunWithoutHotkey(HelperFeatures.GlobalHotkey, false), "nothing else to do");
+
+            var settings = new FakeSettingsStore();
+            var autostart = new FakeAutostartRegistry();
+            var watcher = new FakeWatcherProcess();
+            AutoLockManager manager = Manager(settings, autostart, watcher);
+            manager.Enable();
+            manager.SetTrayIcon(true);
+            manager.SetHotkey(true, CtrlAltL);
+
+            // The next sign-in: the helper runs but never says Ready.
+            watcher.State = WatcherState.Starting;
+            watcher.StartResult = WatcherStartResult.Failed(WatcherStartFailure.HotkeyRegistrationFailed,
+                "This hotkey is already registered by another application.");
+            watcher.FailStartWhile = () => settings.Load().HotkeyEnabled;
+
+            AutoLockResult result = manager.Reconcile();
+
+            Assert.False(result.Success, "Setup says the hotkey does not work");
+            Assert.True(result.Message.Contains("hotkey was switched off"), "and only that: " + result.Message);
+            Assert.False(result.RolledBack, "it does not claim that nothing changed");
+            AutoLockSettings now = settings.Load();
+            Assert.Equal(LockMode.Automatic, now.Mode, "closing the lid still locks");
+            Assert.True(now.TrayIconEnabled, "the tray icon stays");
+            Assert.False(now.HotkeyEnabled, "the hotkey is off");
+            Assert.Equal(CtrlAltL, now.Hotkey, "the chosen key is remembered");
+            Assert.Equal(WatcherState.Ready, watcher.GetState(), "the helper works");
+        }
+
         [Test("Reconcile leaves a hotkey-only machine with its helper running")]
         private static void ReconcileKeepsHotkeyOnlyHelper()
         {

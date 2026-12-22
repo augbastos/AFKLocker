@@ -61,6 +61,16 @@ namespace AFKLocker.Core
         /// </summary>
         public static ConfigurationPlan Create(PowerSnapshot snapshot, bool includeBattery)
         {
+            return Create(snapshot, includeBattery, null);
+        }
+
+        /// <summary>
+        /// The same, and with the battery left out it also puts back the battery
+        /// settings the backup says AFKLocker changed. One that no longer has
+        /// AFKLocker's value was changed by the user since, and stays.
+        /// </summary>
+        public static ConfigurationPlan Create(PowerSnapshot snapshot, bool includeBattery, PowerBackup backup)
+        {
             if (snapshot == null) throw new ArgumentNullException("snapshot");
 
             var changes = new List<PlannedChange>();
@@ -71,12 +81,36 @@ namespace AFKLocker.Core
 
             if (includeBattery)
             {
-                AddIfNeeded(changes, snapshot, PowerSettings.LidCloseDc, (uint)LidAction.DoNothing);
-                AddIfNeeded(changes, snapshot, PowerSettings.SleepDc, 0);
-                AddIfNeeded(changes, snapshot, PowerSettings.HibernateDc, 0);
+                foreach (PowerSettingRef setting in BatterySettings)
+                    AddIfNeeded(changes, snapshot, setting, KeepRunning);
+            }
+            else if (backup != null)
+            {
+                foreach (PowerSettingRef setting in BatterySettings)
+                {
+                    uint original;
+                    if (snapshot[setting].Is(KeepRunning) && backup.TryGet(setting.Key, out original))
+                        AddIfNeeded(changes, snapshot, setting, original);
+                }
             }
 
             return new ConfigurationPlan(snapshot.Scheme, includeBattery, changes);
+        }
+
+        /// <summary>"Do nothing" for the lid and "Never" for the timeouts are the same number.</summary>
+        private const uint KeepRunning = 0;
+
+        private static readonly PowerSettingRef[] BatterySettings =
+        {
+            PowerSettings.LidCloseDc, PowerSettings.SleepDc, PowerSettings.HibernateDc
+        };
+
+        /// <summary>True when every battery setting this machine has already keeps it running.</summary>
+        public static bool KeepsRunningOnBattery(PowerSnapshot snapshot)
+        {
+            if (snapshot == null) throw new ArgumentNullException("snapshot");
+            List<PowerSettingRef> present = BatterySettings.Where(s => snapshot[s].IsPresent).ToList();
+            return present.Count > 0 && present.All(s => snapshot[s].Is(KeepRunning));
         }
 
         private static void AddIfNeeded(ICollection<PlannedChange> changes, PowerSnapshot snapshot,
@@ -275,17 +309,26 @@ namespace AFKLocker.Core
                 }
             }
 
-            // Re-save so a setting that turned out to be missing is not left in
-            // the backup, which would make restore report work it did not do.
+            // Re-save so a setting that turned out to be missing, or is back at
+            // its original value, is not left in the backup, which would make
+            // restore report work it did not do.
             //
             // Deliberately not a reason to roll back, and deliberately not
             // allowed to escape. The settings are applied and working, and the
             // backup written before the first write is still on disk - this save
             // only tidies it. Undoing a good configuration because a tidy-up
             // failed would be the worse outcome by far.
+            foreach (PlannedChange change in applied)
+            {
+                uint original;
+                if (backup.TryGet(change.Setting.Key, out original) && original == change.DesiredValue)
+                    backup.Remove(change.Setting.Key);
+            }
+
             try
             {
-                _backups.Save(backup);
+                if (backup.Count > 0) _backups.Save(backup);
+                else _backups.Delete(plan.Scheme);
             }
             catch (Exception ex)
             {

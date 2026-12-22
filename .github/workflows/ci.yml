@@ -72,7 +72,7 @@ jobs:
   build:
     name: Build
     runs-on: windows-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     permissions:
       contents: read
 
@@ -112,6 +112,11 @@ jobs:
       - name: Build, run tests and build installer
         shell: pwsh
         run: ./tools/Build.ps1 -Test -Installer -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+
+      # The observer is run by hand on people's machines, so nothing else would notice it breaking.
+      - name: Check the display observer's logic
+        shell: pwsh
+        run: ./tools/Observe-Displays.ps1 -SelfTest
 
       - name: Upload build output
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
