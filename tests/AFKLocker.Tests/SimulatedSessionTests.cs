@@ -253,7 +253,13 @@ namespace AFKLocker.Tests
                         int before = _requests;
                         blanker.TickForTest();      // reads the real lock state first
                         bool quiet = true;
-                        if (unlocking) { quiet = false; Input(windows); }
+                        if (unlocking)
+                        {
+                            // Windows also announces an unlock at once. Only the slower poll is
+                            // simulated here, so nothing else happens in that second.
+                            Input(windows);
+                            continue;
+                        }
 
                         if (Chance(inputOneIn)) { quiet = false; Input(windows); }
                         if (Chance(900)) { quiet = false; _lidOpenNow = !_lidOpenNow; Lid(windows); }
@@ -382,7 +388,7 @@ namespace AFKLocker.Tests
                 Assert.Equal(asked, rig.Displays.TurnOffCount, "no darkening of an unlocked desktop");
 
                 rig.Run(5 * 60);
-                Assert.Equal(1, rig.Locker.LockCount, "locked again after the idle period");
+                Assert.Equal(1, rig.Locker.LockCount, "tried again after five idle minutes");
                 rig.Windows.Locked = true;
                 rig.Run(2);
                 Assert.Equal(1, rig.LockConfirmed, "confirmed this time");
@@ -432,7 +438,7 @@ namespace AFKLocker.Tests
             }
         }
 
-        [Test("injected: a remote unlock that drops is locked again after five idle minutes, then dark again")]
+        [Test("injected: a remote unlock is never locked for being idle; closing the lid locks it, then dark again")]
         private static void RemoteDropInProtectedAfk()
         {
             using (var rig = new Rig(AfkMode.Protected, true))
@@ -458,10 +464,12 @@ namespace AFKLocker.Tests
                 Assert.Equal(0, rig.Locker.LockCount, "not locked while in use");
                 Assert.Equal(asked, rig.Displays.TurnOffCount, "never darkened while unlocked");
 
-                rig.Run(5 * 60 - 31);       // the connection drops: no more input
-                Assert.Equal(0, rig.Locker.LockCount, "not before five idle minutes");
+                rig.Run(2 * 60 * 60);       // the connection drops: no more input
+                Assert.Equal(0, rig.Locker.LockCount, "left as the user left it");
+                rig.Sink.OnLid(LidState.Opened);
+                rig.Sink.OnLid(LidState.Closed);
                 rig.Run(2);
-                Assert.Equal(1, rig.Locker.LockCount, "locked again");
+                Assert.Equal(1, rig.Locker.LockCount, "closing the lid locks it");
 
                 rig.Windows.Locked = true;
                 rig.Run(2);

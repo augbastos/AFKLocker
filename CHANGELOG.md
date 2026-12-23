@@ -16,8 +16,8 @@ monitor that wakes on its own are tested only with injected events.
   and `back`. With `--keep-awake`, the inhibitor is given back when the battery is discharging at or
   below 10%. Its README lists what was tested.
 - **Protected AFK** (Setup, off by default): input, opening the lid and unlocking no longer end AFK.
-  An **I'm back** window on the signed-in desktop ends it, and an unlocked session is locked again
-  when you close the lid or after 5 idle minutes.
+  An **I'm back** window on the signed-in desktop ends it. Closing the lid locks an unlocked PC
+  again; being idle does not.
 - **A summary of the absence** in the **I'm back** window: how long you were away, whether the screens lit
   up while the PC was locked, whether it slept, and any time on battery or low battery. Nothing is saved.
 - **AFKSwitch presence** (Setup, off by default): marks you away in AFKSwitch once the lock is

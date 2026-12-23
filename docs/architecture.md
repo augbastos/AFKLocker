@@ -286,7 +286,8 @@ returns to darkness.
 | Lid opened (locked) | display-on; remain in AFK | same |
 | Lid closed again (locked) | display-off burst | same |
 | Session unlocked | end AFK | show **I'm back**; leave the screens to Windows |
-| Unlocked, no input for 5 min | - | `LockWorkStation`, once per idle period |
+| Lid closed (unlocked) | - | `LockWorkStation` |
+| A lock asked for and not done, no input for 5 min | - | `LockWorkStation` again, once per idle period |
 | I'm back pressed (signed in), or AFKSwitch changed to back while unlocked | - | end AFK |
 | Battery at the plan's low level | give power settings back | same |
 | Mains power back after that | take the power settings again | same |
@@ -320,12 +321,11 @@ reached by someone who signed in. Nothing in Windows tells a local sign-in from
 a remote one, and remote-desktop input arrives through `SendInput` like a
 keyboard, so protected AFK does not try: it keeps the absence through any
 unlock and leaves the decision to the explicit button. It never darkens an
-unlocked session (a black screen is not a lock), and it relocks an unlocked
-session after five idle minutes as a generic answer to a remote connection that
-dropped without locking. It is an idle timer, not a disconnect detector: the
-desktop is open to anyone at the PC until it runs out. Standard AFK has no such
-timer. It ends on the first remote input, and the desktop then stays as Windows
-and the remote tool leave it. Hiding the local screen during a remote session,
+unlocked session (a black screen is not a lock), and it never locks one for
+being idle: after a remote connection drops without locking, the desktop is open
+to anyone at the PC until someone locks it or closes the lid. Standard AFK ends
+on the first remote input, and the desktop then stays as Windows and the remote
+tool leave it. Hiding the local screen during a remote session,
 or relocking on disconnect, belongs to the remote tool. If the window cannot be
 created, protected AFK ends on the unlock rather than leaving no way back.
 

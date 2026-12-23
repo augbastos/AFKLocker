@@ -29,7 +29,7 @@ namespace AFKLocker.Core
         /// <summary>Protected AFK saw an unlock: offer the "I'm back" button.</summary>
         ShowReturn,
 
-        /// <summary>Protected AFK, unlocked and idle: lock Windows again.</summary>
+        /// <summary>Protected AFK, unlocked: lock Windows, on a lid close or to retry a lock it did not do.</summary>
         Relock,
 
         /// <summary>The battery reached the plan's low level: give power back to Windows.</summary>
@@ -60,7 +60,7 @@ namespace AFKLocker.Core
         /// <summary>Protected AFK: how long input keeps a locked screen lit so someone can sign in.</summary>
         public static readonly TimeSpan SignInGrace = TimeSpan.FromSeconds(60);
 
-        /// <summary>Protected AFK: how long an unlocked, idle session waits before it is locked again.</summary>
+        /// <summary>Protected AFK: how long without input before a lock Windows did not do is asked for again.</summary>
         public static readonly TimeSpan RelockIdle = TimeSpan.FromMinutes(5);
 
         /// <summary>How long Windows gets to confirm the first lock before it counts as not done.</summary>
@@ -80,7 +80,7 @@ namespace AFKLocker.Core
         private bool _stopped;
         private bool _locked = true;
         private DateTime _idleSinceUtc;
-        private DateTime _relockNotBeforeUtc;
+        private DateTime? _relockNotBeforeUtc; // null: no lock left to retry
         private DateTime _burstUntilUtc = DateTime.MinValue;
         private DateTime? _lastSingleUtc;
         private DateTime? _lastRelitUtc;
@@ -156,7 +156,7 @@ namespace AFKLocker.Core
         /// It never receives a key, button, position or character. Input during
         /// the short arming window is the activating click and is ignored. In
         /// protected AFK, input never ends AFK: it only keeps a locked screen lit
-        /// for <see cref="SignInGrace"/>, and restarts the relock idle timer.
+        /// for <see cref="SignInGrace"/>, and puts off a retry of a failed lock.
         /// </summary>
         public BlankAction HandleInput(uint lastInputTick, bool exitArmed)
         {
@@ -191,7 +191,7 @@ namespace AFKLocker.Core
 
             // An unlocked session's screens belong to whoever signed in, but
             // closing the lid is leaving: AFK holds the lid at "Do nothing", so
-            // nothing else would lock or sleep the PC until the idle timer ends.
+            // nothing else would lock or sleep the PC.
             if (!_locked)
             {
                 if (_lidOpen) return BlankAction.Nothing;
@@ -199,7 +199,9 @@ namespace AFKLocker.Core
                 return BlankAction.Relock;
             }
 
-            // A deliberate close is answered in full, outside the relight budget.
+            // A deliberate close is answered in full, outside the relight budget,
+            // and nobody is signing in any more.
+            if (!_lidOpen) _lastInputUtc = null;
             return _lidOpen ? BlankAction.TurnOn : StartBurst(_clock());
         }
 
@@ -212,7 +214,6 @@ namespace AFKLocker.Core
             bool wasLocked = _locked;
             _locked = false;
             _idleSinceUtc = now;
-            _relockNotBeforeUtc = now + RelockIdle;
             return wasLocked ? BlankAction.ShowReturn : BlankAction.Nothing;
         }
 
@@ -221,12 +222,14 @@ namespace AFKLocker.Core
         /// lock that was asked for. LockWorkStation can be accepted and never
         /// complete; nothing may then be treated as locked. After
         /// <see cref="LockConfirmTimeout"/>, standard AFK ends and protected
-        /// AFK carries on as for an unlocked session.
+        /// AFK carries on as for an unlocked session and tries again when idle.
         /// </summary>
         public BlankAction HandleLockNotConfirmed()
         {
             if (_stopped || !_locked || _clock() - _startedUtc < LockConfirmTimeout) return BlankAction.Nothing;
-            return _mode == AfkMode.Standard ? StopBecause(LockNotConfirmedReason) : HandleUnlocked();
+            if (_mode == AfkMode.Standard) return StopBecause(LockNotConfirmedReason);
+            _relockNotBeforeUtc = _clock() + RelockIdle;
+            return HandleUnlocked();
         }
 
         public BlankAction HandleLocked()
@@ -234,6 +237,7 @@ namespace AFKLocker.Core
             if (_stopped) return BlankAction.Nothing;
             bool wasUnlocked = !_locked;
             _locked = true;
+            _relockNotBeforeUtc = null;
             // Standard AFK only ever sees its own initial lock here.
             return wasUnlocked && ShouldBeDark ? StartBurst(_clock()) : BlankAction.Nothing;
         }
@@ -256,7 +260,7 @@ namespace AFKLocker.Core
         /// <summary>
         /// The once-a-second check. Covers what no event reports: a screen that
         /// is still lit after a burst, a monitor change that had to wait for the
-        /// slow path, and protected AFK's relock when idle.
+        /// slow path, and a lock Windows did not do.
         /// </summary>
         public BlankAction HandleTick(bool displayMayBeOn)
         {
@@ -267,7 +271,6 @@ namespace AFKLocker.Core
             {
                 if (now >= _relockNotBeforeUtc && now - _idleSinceUtc >= RelockIdle)
                 {
-                    // If the lock does not happen, try again after another idle period.
                     _relockNotBeforeUtc = now + RelockIdle;
                     return BlankAction.Relock;
                 }
@@ -354,7 +357,7 @@ namespace AFKLocker.Core
     /// <summary>
     /// The time AFK decisions are measured in: since Windows started, sleep
     /// included. The PC's calendar clock can be set back in the middle of an
-    /// absence, and the relock would then wait that much longer.
+    /// absence, and every wait would then last that much longer.
     /// </summary>
     internal static class AfkClock
     {
@@ -556,7 +559,8 @@ namespace AFKLocker.Core
             if (!_running) return;
             _summary.Tick();
             ReconcileLockState();
-            if (!_running) return;
+            // One "unlocked" answer is not acted on yet, but nothing may go dark on it.
+            if (!_running || _unlockedOnce) return;
             if (ObserveInput()) return;
             Apply(_policy.HandleTick(!_stateKnown || _lastState == DisplayState.On));
         }

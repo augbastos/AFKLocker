@@ -112,53 +112,71 @@ namespace AFKLocker.Tests
             Assert.Equal(BlankAction.Relock, policy.HandleLid(LidState.Closed), "leaving");
             Assert.Equal(BlankAction.Nothing, policy.HandleLid(LidState.Opened), "opening asks for nothing");
 
-            // Windows refused that lock: the idle relock is still there.
+            // Windows refused that lock: it was asked for, so it is asked for again.
             clock.Advance(DisplayBlankPolicy.RelockIdle);
-            Assert.Equal(BlankAction.Relock, policy.HandleTick(true), "idle relock");
+            Assert.Equal(BlankAction.Relock, policy.HandleTick(true), "tried again");
+
+            policy.HandleLocked();
+            policy.HandleUnlocked();
+            clock.Advance(TimeSpan.FromHours(1));
+            Assert.Equal(BlankAction.Nothing, policy.HandleTick(true), "that lock happened: nothing left to retry");
         }
 
-        [Test("a remote session that drops leaves the PC locked again after five idle minutes")]
-        private static void IdleUnlockedSessionIsRelocked()
+        [Test("closing the lid right after using a locked PC darkens at once: nobody is signing in")]
+        private static void LidCloseEndsSignInGrace()
+        {
+            var clock = new Clock();
+            var policy = Policy(AfkMode.Protected, clock);
+            policy.HandleLid(LidState.Closed);
+            policy.HandleLid(LidState.Opened);
+            clock.Advance(TimeSpan.FromMinutes(10));
+            policy.HandleInput(StartInput + 1, true);
+            clock.Advance(TimeSpan.FromSeconds(30));
+
+            Assert.Equal(BlankAction.TurnOff, policy.HandleLid(LidState.Closed), "leaving");
+            Assert.True(policy.ShouldBeDark, "or the request above is dropped");
+        }
+
+        [Test("an unlocked protected session is never locked for being idle")]
+        private static void IdleUnlockedSessionStaysUnlocked()
         {
             var clock = new Clock();
             var policy = Policy(AfkMode.Protected, clock);
             clock.Advance(TimeSpan.FromHours(2));
+            policy.HandleLocked();
             policy.HandleUnlocked();
+
+            for (int minute = 0; minute < 12 * 60; minute++)
+            {
+                clock.Advance(TimeSpan.FromMinutes(1));
+                Assert.Equal(BlankAction.Nothing, policy.HandleTick(true), "minute " + minute);
+            }
+            Assert.False(policy.Stopped, "still away");
+        }
+
+        [Test("a first lock Windows never completes is retried once per idle period, never in a loop")]
+        private static void FailedLockRetryIsBounded()
+        {
+            var clock = new Clock();
+            var policy = Policy(AfkMode.Protected, clock);
+            clock.Advance(DisplayBlankPolicy.LockConfirmTimeout);
+            Assert.Equal(BlankAction.ShowReturn, policy.HandleLockNotConfirmed(), "a way back");
 
             for (int minute = 1; minute < 5; minute++)
             {
                 clock.Advance(TimeSpan.FromMinutes(1));
-                policy.HandleInput(StartInput + (uint)minute, true); // remote user active
-                Assert.Equal(BlankAction.Nothing, policy.HandleTick(true), "active at minute " + minute);
+                policy.HandleInput(StartInput + (uint)minute, true);
+                Assert.Equal(BlankAction.Nothing, policy.HandleTick(true), "in use at minute " + minute);
             }
 
-            // The connection drops: no more input.
-            clock.Advance(DisplayBlankPolicy.RelockIdle - TimeSpan.FromSeconds(1));
-            Assert.Equal(BlankAction.Nothing, policy.HandleTick(true), "not yet");
-            clock.Advance(TimeSpan.FromSeconds(1));
-            Assert.Equal(BlankAction.Relock, policy.HandleTick(true), "locked again");
-            Assert.Equal(BlankAction.Nothing, policy.HandleTick(true), "once, not every tick");
-
-            Assert.Equal(BlankAction.TurnOff, policy.HandleLocked(), "the lock confirms and the screens go dark");
-            Assert.True(policy.ShouldBeDark, "dark");
-            Assert.False(policy.Stopped, "still away");
-        }
-
-        [Test("a relock Windows ignores is retried once per idle period, never in a loop")]
-        private static void FailedRelockIsBounded()
-        {
-            var clock = new Clock();
-            var policy = Policy(AfkMode.Protected, clock);
-            policy.HandleUnlocked();
-
-            int relocks = 0;
+            int retries = 0;
             for (int second = 0; second < 30 * 60; second++)
             {
                 clock.Advance(TimeSpan.FromSeconds(1));
-                if (policy.HandleTick(true) == BlankAction.Relock) relocks++;
+                if (policy.HandleTick(true) == BlankAction.Relock) retries++;
             }
 
-            Assert.Equal(6, relocks, "one per five idle minutes over thirty minutes");
+            Assert.Equal(6, retries, "one per five idle minutes over thirty minutes");
         }
 
         [Test("relights get at most six bursts per ten minutes, then one request a minute")]

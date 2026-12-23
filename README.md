@@ -71,7 +71,8 @@ For long absences where you may unlock the PC from a distance:
 - The window also sums up the absence so far: how long it was, whether the screens lit up while the PC
   was locked, whether it slept, and any time on battery. It is based on what Windows reports, leaves
   out what it cannot know, and is not saved anywhere.
-- An unlocked session is **locked again** when you close the lid, or after 5 minutes with no input.
+- After an unlock the PC stays unlocked until you lock it (Win+L) or close the lid. AFKLocker never
+  locks it just because nobody is using it.
 - If that window cannot be shown, protected AFK ends on the unlock instead, as in standard mode.
 
 The lock is Windows' own: protected AFK never signs in for you and never hides an unlocked screen.
@@ -85,7 +86,7 @@ the other way: with the PC unlocked, marking yourself back in AFKSwitch counts a
 change made while the PC is locked does not. AFKLocker only uses AFKSwitch's local state file; it
 does nothing if AFKSwitch is not installed, and it leaves any change you made yourself in the
 meantime alone. Presence never locks or unlocks the PC, but any program running as you can write
-that file, so on an unlocked PC it can also end protected AFK and its lock after 5 idle minutes.
+that file, so on an unlocked PC it can also end protected AFK.
 
 ## Linux and macOS (preview)
 
@@ -170,8 +171,8 @@ username, computer name, network addresses and files.
   unlock remotely and the connection drops, the desktop stays as Windows and the remote tool leave
   it, unlocked if neither locks it. Protected AFK keeps the absence, but cannot tell a remote
   unlock from a local one, and while the session is unlocked anyone at the PC can see and use it,
-  including in the 5 idle minutes before it locks again. Hiding the local screen or blocking local input during a remote session is the remote
-  tool's job, not AFKLocker's; check what yours guarantees, including when the connection drops.
+  until someone locks it. Hiding the local screen, blocking local input or locking when the connection
+  drops is the remote tool's job, not AFKLocker's; check what yours guarantees.
 - A monitor that ignores the off request stays lit; AFKLocker keeps asking once a minute.
 
 ## Build from source

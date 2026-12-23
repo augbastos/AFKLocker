@@ -63,8 +63,8 @@ namespace AFKLocker.Core
     public sealed class AfkSession : IDisposable
     {
         internal const string ProtectedMessage =
-            "You are still away: AFKLocker keeps this PC awake,\r\n" +
-            "and locks it again after 5 idle minutes.\r\n\r\n" +
+            "You are still away: AFKLocker keeps this PC awake.\r\n" +
+            "Leaving again? Lock it with Win+L or close the lid.\r\n\r\n" +
             "Press I'm back when you are at the PC.";
 
         internal const string LowBatteryLine = "Low battery: AFKLocker stopped keeping it awake.";
