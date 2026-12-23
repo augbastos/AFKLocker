@@ -158,9 +158,10 @@ username, computer name, network addresses and files.
 
 - Windows 10 (1903+) and 11, x64, with .NET Framework 4.8 (already part of both).
 - Not code-signed (see above).
-- What 0.8.0 adds is tested on Windows with injected events and simulated time, not yet with a real
-  lock, lid, display, sleep or monitor change. The Linux and macOS preview is tested with simulated
-  systems only.
+- What 0.8.0 adds is tested on Windows with injected events and simulated time, and in one real
+  absence of about 20 hours: locked, lid closed, on mains power, with a build from before the last
+  fixes. Sleep, battery and a monitor that wakes on its own are tested only with injected events. The
+  Linux and macOS preview is tested with simulated systems only.
 - On Modern Standby laptops closed-lid behaviour is up to the firmware, and vendor power utilities
   or Group Policy can override settings. Setup tells you what Windows reports.
 - Automatic mode needs a laptop that reports lid events. Setup says so if yours does not.

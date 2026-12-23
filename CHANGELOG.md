@@ -3,10 +3,11 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-26
 
-Tested on Windows with injected events and simulated time, not yet with a real lock, lid, display,
-sleep or monitor change.
+Tested on Windows with injected events and simulated time, and in one real absence of about 20 hours:
+locked, lid closed, on mains power, with a build from before the last fixes. Sleep, battery and a
+monitor that wakes on its own are tested only with injected events.
 
 ### Added
 

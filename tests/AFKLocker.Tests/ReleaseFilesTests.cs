@@ -143,7 +143,7 @@ namespace AFKLocker.Tests
             Assert.Equal(3, written.Count, "three files");
             foreach (string manifest in written.Values)
                 Assert.True(manifest.Contains("PackageVersion: '" + version + "'\n"), "version in every file");
-            string installer = written["AugustoBastos.AFKLocker.installer.yaml"];
+            string installer = written["augbastos.AFKLocker.installer.yaml"];
             foreach (string required in new[] {
                 // SHA-256 of "abc".
                 "InstallerSha256: BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD\n",
@@ -152,7 +152,7 @@ namespace AFKLocker.Tests
                 "InstallerType: inno\n", "Scope: user\n", "Custom: /CURRENTUSER\n",
                 "ProductCode: '{7C4E1F2A-9B3D-4E6F-8A15-2D7C4B9E0A33}_is1'\n" })
                 Assert.True(installer.Contains(required), "installer manifest: " + required);
-            Assert.True(written["AugustoBastos.AFKLocker.locale.en-US.yaml"].Contains("License: MIT\n"), "licence");
+            Assert.True(written["augbastos.AFKLocker.locale.en-US.yaml"].Contains("License: MIT\n"), "licence");
             Assert.True(Read(".github/workflows/release.yml").Contains("./tools/New-WingetManifest.ps1 -Setup"),
                 "the release writes them too");
         }

@@ -8,7 +8,7 @@
 
     After a release is published, submit the three files as a pull request to
     github.com/microsoft/winget-pkgs, under
-    manifests/a/AugustoBastos/AFKLocker/<version>/. Microsoft reviews it. Use
+    manifests/a/augbastos/AFKLocker/<version>/. Microsoft reviews it. Use
     the setup file of the release itself (or the files the release workflow
     keeps as the "winget-manifests" artifact): a local build has another hash.
 
@@ -51,7 +51,7 @@ $file = "$name-$version-setup.exe"
 if ((Split-Path $Setup -Leaf) -ne $file) { throw "Expected $file (version $version), got $(Split-Path $Setup -Leaf)." }
 $hash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash
 
-$id = "$($publisher -replace ' ', '').$name"
+$id = "$(($url -split '/')[-2]).$name"  # the GitHub account, as individual publishers do in winget
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
 function Write-Manifest([string] $Suffix, [string] $Type, [string] $Body) {
