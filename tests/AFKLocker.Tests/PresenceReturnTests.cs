@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using AFKLocker.Core;
@@ -266,8 +267,12 @@ namespace AFKLocker.Tests
         [Test("the real lock query never calls the desktop running these tests locked")]
         private static void RealQueryOnThisDesktop()
         {
-            // Read-only. A signed-in desktop is unlocked or, on a service host, unknown.
-            Assert.True(new WindowsSessionLockState().IsLocked() != true, "not locked");
+            // Read-only. A signed-in desktop is unlocked or, on a service host, unknown,
+            // unless its lock screen is up: these tests also run on a PC left locked.
+            int session = Process.GetCurrentProcess().SessionId;
+            bool lockScreen = Array.Exists(Process.GetProcessesByName("LogonUI"),
+                delegate(Process p) { return p.SessionId == session; });
+            Assert.True(lockScreen || new WindowsSessionLockState().IsLocked() != true, "not locked");
         }
 
         [Test("without the signal, standard AFK finishes at once with no prompt")]
