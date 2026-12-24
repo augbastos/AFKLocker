@@ -363,8 +363,7 @@ namespace AFKLocker.Core
             bool? locked = SafeIsLocked();
             if (locked == true) _screens.LastLockedUtc = DateTime.UtcNow;
             if (locked != false) return;
-            // Once: a return that could not be saved is tried again only by the user.
-            if (!_returnConfirmed && _returned != null && _returned.WaitOne(0))
+            if (_returned != null && _returned.WaitOne(0))
             {
                 OnPromptConfirmed();
                 return;
@@ -495,6 +494,7 @@ namespace AFKLocker.Core
                 if (PresenceResult != null && PresenceResult.Outcome == PresenceSignalOutcome.Failed && SignalPending()
                     && _options.Signal.BackSinceUtc() == null) // already back there: nothing left to save
                 {
+                    ReleaseReturned(); // the press counts now; the window left open is about this absence only
                     ShowPrompt(PresenceFailedMessage, true);
                     return;
                 }
@@ -507,15 +507,19 @@ namespace AFKLocker.Core
             if (_finished) return;
             _finished = true;
             ReleaseReturnUi();
-            if (_returned != null)
-            {
-                if (_returnConfirmed) _returned.Set();
-                _returned.Dispose();
-                _returned = null;
-            }
+            ReleaseReturned();
 
             EventHandler handler = Finished;
             if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        /// <summary>Passes a confirmed return on to the other open sessions, once.</summary>
+        private void ReleaseReturned()
+        {
+            if (_returned == null) return;
+            if (_returnConfirmed) _returned.Set();
+            _returned.Dispose();
+            _returned = null;
         }
 
         private void ReleaseReturnUi()

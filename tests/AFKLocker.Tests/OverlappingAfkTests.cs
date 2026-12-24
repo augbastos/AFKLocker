@@ -41,6 +41,24 @@ namespace AFKLocker.Tests
             public void Dispose() { }
         }
 
+        private sealed class FakeSignal : IPresenceSignal
+        {
+            public DateTime? BackAt;
+            public bool BackFails;
+            public bool WroteAway { get { return true; } }
+            public DateTime? BackSinceUtc() { return BackAt; }
+
+            public PresenceSignalResult Away()
+            {
+                return new PresenceSignalResult(PresenceSignalOutcome.Changed, "away");
+            }
+
+            public PresenceSignalResult Back()
+            {
+                return new PresenceSignalResult(BackFails ? PresenceSignalOutcome.Failed : PresenceSignalOutcome.Unchanged, "back");
+            }
+        }
+
         private sealed class Rig : IDisposable
         {
             private readonly string _path = Path.Combine(Path.GetTempPath(),
@@ -55,9 +73,9 @@ namespace AFKLocker.Tests
                 Power.Set(PowerSettings.LidCloseDc, (uint)LidAction.Sleep);
             }
 
-            public AfkSession Start(FakePrompt prompt)
+            public AfkSession Start(FakePrompt prompt, IPresenceSignal signal = null)
             {
-                var options = new AfkOptions(AfkMode.Protected, null, delegate { return prompt; }, LockState)
+                var options = new AfkOptions(AfkMode.Protected, signal, delegate { return prompt; }, LockState)
                 {
                     ReturnEventName = _returned
                 };
@@ -122,6 +140,34 @@ namespace AFKLocker.Tests
                     rig.Unlock(next);
                     three.OneSecond();
                     Assert.False(next.HasFinished, "still away");
+                }
+            }
+        }
+
+        [Test("a window left open after a return that could not be saved never ends the next absence")]
+        private static void ALeftoverWindowDoesNotEndTheNextAbsence()
+        {
+            foreach (bool closed in new[] { true, false })
+            {
+                FakePrompt one = new FakePrompt(), two = new FakePrompt();
+                var signal = new FakeSignal { BackFails = true };
+                using (var rig = new Rig())
+                using (AfkSession first = rig.Start(one, signal))
+                {
+                    rig.Unlock(first);
+                    one.Press(); // not saved: the window stays
+                    Assert.False(first.HasFinished, "still asking");
+                    using (AfkSession next = rig.Start(two, signal))
+                    {
+                        signal.BackAt = DateTime.UtcNow; // from a phone, behind the lock screen
+                        Thread.Sleep(30);
+                        rig.Unlock(next);
+                        if (closed) one.Close();
+                        else one.OneSecond();
+                        two.OneSecond();
+                        Assert.True(first.HasFinished, "the old window is done");
+                        Assert.False(next.HasFinished, "still away, old window closed by hand: " + closed);
+                    }
                 }
             }
         }
