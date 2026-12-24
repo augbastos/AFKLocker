@@ -191,29 +191,33 @@ namespace AFKLocker.Tests
             }
         }
 
-        [Test("AFKSwitch signal: ShowsAway says only what a valid state says, and touches nothing")]
-        private static void ShowsAwayReadsOnly()
+        [Test("AFKSwitch signal: BackSinceUtc says only what a valid state says, and touches nothing")]
+        private static void BackSinceReadsOnly()
         {
             using (var folder = new Folder())
             {
                 AfkSwitchSignal signal = SignalFor(folder);
-                Assert.Null(signal.ShowsAway(), "no state yet");
+                Assert.Null(signal.BackSinceUtc(), "no state yet");
                 folder.WriteState(Available5);
-                Assert.Equal(false, signal.ShowsAway(), "available");
+                Assert.True(signal.BackSinceUtc().HasValue, "available");
+                folder.WriteState("{\"version\":2,\"status\":\"available\",\"since\":\"2026-12-24T16:14:13.593Z\",\"context\":null,\"generation\":114}");
+                Assert.Equal(new DateTime(2026, 12, 24, 16, 14, 13, 593, DateTimeKind.Utc), signal.BackSinceUtc(), "as the mod writes it");
+                folder.WriteState("{\"version\":2,\"status\":\"available\",\"since\":\"2026-12-24T18:14:13+02:00\",\"context\":null,\"generation\":114}");
+                Assert.Equal(new DateTime(2026, 12, 24, 16, 14, 13, DateTimeKind.Utc), signal.BackSinceUtc(), "with an offset");
                 folder.WriteState(Available5.Replace("available", "afk"));
                 byte[] before = folder.StateBytes();
-                Assert.Equal(true, signal.ShowsAway(), "afk, whoever wrote it");
+                Assert.Null(signal.BackSinceUtc(), "afk, whoever wrote it");
                 using (new FileStream(folder.StatePath, FileMode.Open, FileAccess.Read, FileShare.None))
-                    Assert.Null(signal.ShowsAway(), "while another program holds it");
+                    Assert.Null(signal.BackSinceUtc(), "while another program holds it");
                 Assert.True(before.SequenceEqual(folder.StateBytes()), "bytes");
                 Assert.Equal("state.json", string.Join(",", folder.Names()), "no files made");
                 foreach (string odd in new[] { "", "{}", "not json", Available5.Replace("\"version\": 2", "\"version\": 3") })
                 {
                     folder.WriteState(odd);
-                    Assert.Null(signal.ShowsAway(), "cannot be judged: " + odd);
+                    Assert.Null(signal.BackSinceUtc(), "cannot be judged: " + odd);
                 }
             }
-            Assert.Null(new AfkSwitchSignal(null).ShowsAway(), "no folder");
+            Assert.Null(new AfkSwitchSignal(null).BackSinceUtc(), "no folder");
         }
 
         private static void BackLeavesManualChange(Func<string, string> change)

@@ -96,7 +96,6 @@ namespace AFKLocker.Core
         private bool _holdsPower;
         private bool _gavePowerBack;
         private bool _returnConfirmed;
-        private bool _sawAwayUnlocked;
         private bool _restored;
         private bool _finished;
         private bool _disposed;
@@ -338,9 +337,8 @@ namespace AFKLocker.Core
                     _prompt.Dismissed += delegate { CompleteReturn(false); };
                     _prompt.Tick += delegate { WatchForReturn(); };
                 }
-                _sawAwayUnlocked = false; // a new unlock: what changed behind the lock screen does not count
                 _prompt.Show(message, canDismiss);
-                WatchForReturn(); // now, so a click within the first second is not missed
+                WatchForReturn(); // the user may already have come back in the other product
             }
             catch (Exception)
             {
@@ -353,27 +351,25 @@ namespace AFKLocker.Core
 
         /// <summary>
         /// The user marking themselves back in the other product counts as
-        /// "I'm back", but only when the whole change, away and then back, was
-        /// seen on an unlocked session. One made while locked ends nothing. The
-        /// button of another AFKLocker session counts too.
+        /// "I'm back", but only when they did it after the session was last seen
+        /// locked. One made while locked ends nothing. The time decides, not what
+        /// was seen here: the window can come up seconds after the unlock, and the
+        /// user may have answered by then. The button of another AFKLocker session
+        /// counts too.
         /// </summary>
         internal void WatchForReturn()
         {
             if (_finished) return;
-            if (SafeIsLocked() != false)
-            {
-                _sawAwayUnlocked = false;
-                return;
-            }
+            bool? locked = SafeIsLocked();
+            if (locked == true) _screens.LastLockedUtc = DateTime.UtcNow;
+            if (locked != false) return;
             if (_returned != null && _returned.WaitOne(0))
             {
                 OnPromptConfirmed();
                 return;
             }
             if (_options.Signal == null) return;
-            bool? away = _options.Signal.ShowsAway();
-            if (away == true) _sawAwayUnlocked = true;
-            else if (away == false && _sawAwayUnlocked) OnPromptConfirmed();
+            if (_options.Signal.BackSinceUtc() > _screens.LastLockedUtc) OnPromptConfirmed();
         }
 
         internal void OnPromptConfirmed()

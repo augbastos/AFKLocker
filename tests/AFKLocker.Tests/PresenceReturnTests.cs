@@ -20,10 +20,10 @@ namespace AFKLocker.Tests
             public int AwayDelay;
             public bool BackFails;
             private volatile bool _wroteAway;
-            public bool? Shows;
+            public DateTime? BackAt;
 
             public bool WroteAway { get { return _wroteAway; } }
-            public bool? ShowsAway() { return Shows; }
+            public DateTime? BackSinceUtc() { return BackAt; }
 
             public PresenceSignalResult Away()
             {
@@ -305,14 +305,23 @@ namespace AFKLocker.Tests
             }
         }
 
+        /// <summary>The user comes back in the other product, at a time no other look shares.</summary>
+        private static void MarkBack(Rig rig)
+        {
+            Thread.Sleep(30);
+            rig.Signal.BackAt = DateTime.UtcNow;
+            Thread.Sleep(30);
+        }
+
         /// <summary>Protected AFK, away written, then signed in with the prompt on screen.</summary>
-        private static Rig Unlocked(bool? shows)
+        private static Rig Unlocked(bool backWhileLocked)
         {
             var rig = new Rig(AfkMode.Protected, true);
             var screens = (DisplayBlanker)rig.Session.ScreensForTest;
             screens.TickForTest(); // Windows reports locked: away is written
             for (int i = 0; i < 200 && !rig.Signal.WroteAway; i++) Thread.Sleep(10);
-            rig.Signal.Shows = shows;
+            if (backWhileLocked) MarkBack(rig);
+            screens.TickForTest(); // still locked a second later
             rig.LockState.Locked = false;
             screens.TickForTest();
             screens.TickForTest(); // an unlock counts on the second answer: the prompt is offered
@@ -323,76 +332,92 @@ namespace AFKLocker.Tests
         [Test("marking yourself back in the other product, unlocked, ends protected AFK")]
         private static void ReturnFromTheOtherProduct()
         {
-            using (Rig rig = Unlocked(true)) // changed before the first look a second later
+            using (Rig rig = Unlocked(false)) // changed before the first look a second later
             {
-                rig.Signal.Shows = false;
+                MarkBack(rig);
                 rig.Prompt.Second();
                 Assert.True(rig.Finished, "back at once");
             }
-            using (Rig rig = Unlocked(true))
+            using (Rig rig = Unlocked(false))
             {
                 rig.Prompt.Second();
-                Assert.False(rig.Finished, "still away");
-                rig.Signal.Shows = null; // the file is being replaced, or cannot be judged
-                rig.Prompt.Second();
-                Assert.False(rig.Finished, "nothing to go by");
-                rig.Signal.Shows = false;
+                Assert.False(rig.Finished, "still away, or a file that cannot be judged");
+                MarkBack(rig);
                 rig.Prompt.Second();
                 Assert.True(rig.Finished, "back");
                 Assert.True(rig.Prompt.Disposed, "the window goes too");
             }
         }
 
+        [Test("a return made after signing in counts even when the window came up later")]
+        private static void ReturnBeforeTheWindowCounts()
+        {
+            using (var rig = new Rig(AfkMode.Protected, true))
+            {
+                var screens = (DisplayBlanker)rig.Session.ScreensForTest;
+                screens.TickForTest(); // Windows reports locked: away is written
+                for (int i = 0; i < 200 && !rig.Signal.WroteAway; i++) Thread.Sleep(10);
+                rig.LockState.Locked = false; // signed in, and Windows is slow to show the window
+                MarkBack(rig);
+                screens.TickForTest();
+                screens.TickForTest();
+                Assert.Equal(1, rig.Prompt.ShowCount, "offered after the unlock");
+                Assert.True(rig.Finished, "the first look already knows");
+            }
+        }
+
         [Test("a return recorded while locked never ends protected AFK, before or after the unlock")]
         private static void LockedReturnEndsNothing()
         {
-            using (Rig rig = Unlocked(false)) // changed before anyone signed in
+            using (Rig rig = Unlocked(true)) // changed before anyone signed in
             {
                 rig.Prompt.Second();
                 rig.Prompt.Second();
                 Assert.False(rig.Finished, "the change was made behind the lock screen");
             }
-            using (Rig rig = Unlocked(true))
+            using (Rig rig = Unlocked(false))
             {
                 rig.Prompt.Second(); // away, seen unlocked
                 rig.LockState.Locked = true;
-                rig.Signal.Shows = false;
+                MarkBack(rig);
                 rig.Prompt.Second();
                 Assert.False(rig.Finished, "locked");
                 rig.LockState.Locked = false;
                 rig.Prompt.Second();
                 Assert.False(rig.Finished, "unlocking does not make it count");
-                rig.Signal.Shows = true;
+                MarkBack(rig);
                 rig.Prompt.Second();
-                rig.Signal.Shows = false;
-                rig.Prompt.Second();
-                Assert.True(rig.Finished, "a full change seen unlocked does");
+                Assert.True(rig.Finished, "a new one after the unlock does");
             }
         }
 
         [Test("an unknown lock state never lets the other product end protected AFK")]
         private static void UnknownLockStateEndsNothing()
         {
-            using (Rig rig = Unlocked(true))
+            using (Rig rig = Unlocked(false))
             {
                 rig.Prompt.Second();
                 rig.LockState.Locked = null;
-                rig.Signal.Shows = false;
+                MarkBack(rig);
                 rig.Prompt.Second();
                 Assert.False(rig.Finished, "unknown is not unlocked");
+                rig.LockState.Locked = false;
+                rig.Prompt.Second();
+                Assert.True(rig.Finished, "nor is it locked: the click is not lost");
             }
         }
 
-        [Test("a lock and unlock between two looks starts the watch over")]
-        private static void NewUnlockStartsTheWatchOver()
+        [Test("a lock that only the screens saw still rules out what was changed behind it")]
+        private static void LockSeenByTheScreensCounts()
         {
-            using (Rig rig = Unlocked(true))
+            using (Rig rig = Unlocked(false))
             {
+                rig.LockState.Locked = true;
+                MarkBack(rig);
+                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest(); // the window took no look meanwhile
+                rig.LockState.Locked = false;
                 rig.Prompt.Second();
-                rig.Signal.Shows = false; // changed while locked, and no look happened then
-                rig.Session.OnReturnOffered();
-                rig.Prompt.Second();
-                Assert.False(rig.Finished, "the change was not seen on an unlocked session");
+                Assert.False(rig.Finished, "the change was made behind the lock screen");
             }
         }
 
@@ -404,10 +429,9 @@ namespace AFKLocker.Tests
                 rig.ConfirmLockAndWaitForAway();
                 rig.LockState.Locked = false;
                 rig.Session.OnScreensFinishedForTest();
-                rig.Signal.Shows = true;
                 rig.Prompt.Second();
                 Assert.False(rig.Finished, "waiting for the answer");
-                rig.Signal.Shows = false;
+                MarkBack(rig);
                 rig.Prompt.Second();
                 Assert.True(rig.Finished, "answered in the other product");
             }

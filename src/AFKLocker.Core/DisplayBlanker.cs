@@ -484,6 +484,12 @@ namespace AFKLocker.Core
             get { return _lockConfirmed; }
         }
 
+        /// <summary>
+        /// The last moment this session was seen locked; its start until then. In
+        /// wall-clock time, to be compared with a time another program wrote.
+        /// </summary>
+        internal DateTime LastLockedUtc { get; set; }
+
         /// <summary>What happened so far, for the "I'm back" window.</summary>
         internal string Summary
         {
@@ -498,6 +504,7 @@ namespace AFKLocker.Core
             _summary = new AbsenceSummary(_clock);
             _running = true;
             _stateKnown = false;
+            LastLockedUtc = DateTime.UtcNow;
 
             _window = new DisplayNotificationWindow(this);
             if (!_window.Start())
@@ -579,6 +586,7 @@ namespace AFKLocker.Core
         {
             if (_lockState == null) return;
             bool? locked = SafeIsLocked();
+            if (locked == true) LastLockedUtc = DateTime.UtcNow;
             if (locked == true && (!_lockConfirmed || !_policy.SessionLocked)) OnLocked();
             else if (locked == false && _policy.SessionLocked)
             {
@@ -610,6 +618,7 @@ namespace AFKLocker.Core
             if (!_running) return;
             bool first = !_lockConfirmed;
             _lockConfirmed = true;
+            LastLockedUtc = DateTime.UtcNow;
             _summary.Locked();
             Apply(_policy.HandleLocked());
             if (first) Raise(LockConfirmed);

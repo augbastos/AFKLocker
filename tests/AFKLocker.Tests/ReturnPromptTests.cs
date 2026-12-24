@@ -152,9 +152,9 @@ namespace AFKLocker.Tests
             public int AwayCount;
             public int BackCount;
             private volatile bool _wroteAway;
-            public bool? Shows;
+            public DateTime? BackAt;
             public bool WroteAway { get { return _wroteAway; } }
-            public bool? ShowsAway() { return Shows; }
+            public DateTime? BackSinceUtc() { return BackAt; }
 
             public PresenceSignalResult Away()
             {
@@ -274,13 +274,12 @@ namespace AFKLocker.Tests
             using (var rig = new Rig(AfkMode.Protected))
             {
                 rig.TickUntil(delegate { return rig.Signal.AwayCount == 1; }, "away after the confirmed lock");
-                rig.Signal.Shows = true;
                 rig.LockState.Locked = false;
                 rig.TickUntil(delegate { return rig.Prompt != null && rig.Prompt.FormForTest != null; },
                     "the I'm back prompt after the unlock");
                 Assert.False(UiPump.Until(delegate { return rig.Finished; }, 2500), "still away: AFK goes on");
 
-                rig.Signal.Shows = false;
+                rig.Signal.BackAt = DateTime.UtcNow;
                 rig.TickUntil(delegate { return rig.Finished; }, "the end after the change");
                 Assert.Null(rig.Prompt.FormForTest, "the prompt was released");
                 Assert.Equal((uint)LidAction.Sleep, Power(rig), "the lid setting came back");

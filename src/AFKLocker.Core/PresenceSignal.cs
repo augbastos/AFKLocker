@@ -70,7 +70,7 @@ namespace AFKLocker.Core
         /// <summary>True after Away() wrote an absence that Back() has not answered.</summary>
         bool WroteAway { get; }
 
-        /// <summary>What the other product shows now: away, not away, or null when it cannot be told.</summary>
-        bool? ShowsAway();
+        /// <summary>When the user was marked back (UTC). Null while away, or when it cannot be told.</summary>
+        DateTime? BackSinceUtc();
     }
 }

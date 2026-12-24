@@ -358,10 +358,13 @@ confirmed return sets it, so sessions left open by an earlier start end too; eac
 it first.
 
 One thing is read back. While the **I'm back** window exists, the state is read
-once a second, and a change from away to back counts as pressing the button. Both
-halves must be seen on an unlocked session: a change made behind the lock screen
-(a `/back` sent from a phone, say) ends nothing, and a missing, unreadable or
-newer state says nothing. The file is as open as the user's own folder, so on an
+once a second, and coming back there counts as pressing the button, if its
+`since` is later than the last moment the session was seen locked. A return made
+behind the lock screen (a `/back` sent from a phone, say) ends nothing, and a
+missing, unreadable or newer state says nothing. The time decides because the
+first look can come late: the window once came up seconds after a sign-in, and by
+then the user had already clicked, so a rule that waited to see "away" first
+never ended that AFK. The file is as open as the user's own folder, so on an
 unlocked session any program of theirs could end protected AFK this way; such a
 program could already press the button.
 

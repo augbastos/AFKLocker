@@ -81,10 +81,14 @@ namespace AFKLocker.Core
         }
 
         /// <summary>Takes no lock: it runs once a second on the UI thread, and Away() may be waiting for one.</summary>
-        public bool? ShowsAway()
+        public DateTime? BackSinceUtc()
         {
             StateRead state = ReadStateSafely();
-            return state.Kind == StateKind.Valid ? state.Status == "afk" : (bool?)null;
+            DateTimeOffset since;
+            // "since" only moves when the status does, so here it is the moment of the return.
+            return state.Kind == StateKind.Valid && state.Status == "available"
+                && DateTimeOffset.TryParse(state.Since, CultureInfo.InvariantCulture, DateTimeStyles.None, out since)
+                ? since.UtcDateTime : (DateTime?)null;
         }
 
         // ------------------------------------------------------------ folder --
