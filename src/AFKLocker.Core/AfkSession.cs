@@ -363,13 +363,16 @@ namespace AFKLocker.Core
             bool? locked = SafeIsLocked();
             if (locked == true) _screens.LastLockedUtc = DateTime.UtcNow;
             if (locked != false) return;
-            if (_returned != null && _returned.WaitOne(0))
+            // Once: a return that could not be saved is tried again only by the user.
+            if (!_returnConfirmed && _returned != null && _returned.WaitOne(0))
             {
                 OnPromptConfirmed();
                 return;
             }
             if (_options.Signal == null) return;
-            if (_options.Signal.BackSinceUtc() > _screens.LastLockedUtc) OnPromptConfirmed();
+            DateTime? back = _options.Signal.BackSinceUtc();
+            // With AFK already over, only the presence is left to ask about: any return answers it.
+            if (_restored ? back != null : back > _screens.LastLockedUtc) OnPromptConfirmed();
         }
 
         internal void OnPromptConfirmed()
@@ -489,7 +492,8 @@ namespace AFKLocker.Core
                 {
                 }
                 // The user said they are back: a busy or unreadable state file must not swallow that.
-                if (PresenceResult != null && PresenceResult.Outcome == PresenceSignalOutcome.Failed && SignalPending())
+                if (PresenceResult != null && PresenceResult.Outcome == PresenceSignalOutcome.Failed && SignalPending()
+                    && _options.Signal.BackSinceUtc() == null) // already back there: nothing left to save
                 {
                     ShowPrompt(PresenceFailedMessage, true);
                     return;

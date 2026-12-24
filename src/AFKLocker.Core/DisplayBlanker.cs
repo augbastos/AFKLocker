@@ -586,7 +586,7 @@ namespace AFKLocker.Core
         {
             if (_lockState == null) return;
             bool? locked = SafeIsLocked();
-            if (locked == true) LastLockedUtc = DateTime.UtcNow;
+            if (locked ?? _policy.SessionLocked) LastLockedUtc = DateTime.UtcNow;
             if (locked == true && (!_lockConfirmed || !_policy.SessionLocked)) OnLocked();
             else if (locked == false && _policy.SessionLocked)
             {
@@ -618,7 +618,6 @@ namespace AFKLocker.Core
             if (!_running) return;
             bool first = !_lockConfirmed;
             _lockConfirmed = true;
-            LastLockedUtc = DateTime.UtcNow;
             _summary.Locked();
             Apply(_policy.HandleLocked());
             if (first) Raise(LockConfirmed);

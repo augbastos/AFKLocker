@@ -364,7 +364,8 @@ behind the lock screen (a `/back` sent from a phone, say) ends nothing, and a
 missing, unreadable or newer state says nothing. The time decides because the
 first look can come late: the window once came up seconds after a sign-in, and by
 then the user had already clicked, so a rule that waited to see "away" first
-never ended that AFK. The file is as open as the user's own folder, so on an
+never ended that AFK. The limit is the gap between the last look at a locked
+session and the unlock, normally under a second: a return made in it counts. The file is as open as the user's own folder, so on an
 unlocked session any program of theirs could end protected AFK this way; such a
 program could already press the button.
 
