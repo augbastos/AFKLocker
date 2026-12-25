@@ -63,11 +63,11 @@ namespace AFKLocker.Core
 
         /// <summary>
         /// Marks the user back, only if the state is still exactly the absence
-        /// that <see cref="Away"/> wrote. A later manual change is preserved.
+        /// that <see cref="Away"/> wrote or found. A later manual change is preserved.
         /// </summary>
         PresenceSignalResult Back();
 
-        /// <summary>True after Away() wrote an absence that Back() has not answered.</summary>
+        /// <summary>True after Away() wrote or found an absence that Back() has not answered.</summary>
         bool WroteAway { get; }
 
         /// <summary>When the user was marked back (UTC). Null while away, or when it cannot be told.</summary>

@@ -21,8 +21,9 @@ monitor that wakes on its own are tested only with injected events.
 - **A summary of the absence** in the **I'm back** window: how long you were away, whether the screens lit
   up while the PC was locked, whether it slept, and any time on battery or low battery. Nothing is saved.
 - **AFKSwitch presence** (Setup, off by default): marks you away in AFKSwitch once the lock is
-  confirmed, and back when you press **I'm back**. Marking yourself back in AFKSwitch on the unlocked PC
-  counts as **I'm back**; a change made while it is locked does not.
+  confirmed, and back when you press **I'm back**, even if you had marked yourself away before locking.
+  Marking yourself back in AFKSwitch on the unlocked PC counts as **I'm back**; a change made while it is
+  locked does not.
 
 ### Fixed
 

@@ -81,12 +81,13 @@ A dark screen is not protection; only the lock is.
 ### AFKSwitch presence *(opt-in, Setup)*
 
 If you also use [AFKSwitch](https://github.com/augbastos/afkswitch), AFKLocker can mark you away
-there once Windows confirms the lock, and mark you back when you press **I'm back**. It also works
-the other way: with the PC unlocked, marking yourself back in AFKSwitch counts as **I'm back**. A
-change made while the PC is locked does not. AFKLocker only uses AFKSwitch's local state file; it
-does nothing if AFKSwitch is not installed, and it leaves any change you made yourself in the
-meantime alone. Presence never locks or unlocks the PC, but any program running as you can write
-that file, so on an unlocked PC it can also end protected AFK.
+there once Windows confirms the lock, and mark you back when you press **I'm back**, even if you had
+marked yourself away before locking. It also works the other way: with the PC unlocked, marking
+yourself back in AFKSwitch counts as **I'm back**. A change made while the PC is locked does not.
+AFKLocker only uses AFKSwitch's local state file; it does nothing if AFKSwitch is not installed, and
+it leaves any change you made yourself in the meantime alone. Presence never locks or unlocks the
+PC, but any program running as you can write that file, so on an unlocked PC it can also end
+protected AFK.
 
 ## Linux and macOS (preview)
 

@@ -349,8 +349,9 @@ event.
 The optional AFKSwitch signal writes AFKSwitch's `state.json` by its published
 contract (exclusive lock file, atomic replace, read-back, `present` file). Away
 is written on a thread-pool thread after the first confirmed lock; back only
-after **I'm back**, and only if the file still holds the generation AFKLocker
-wrote, so a change the user made in AFKSwitch meanwhile wins. The signal is one
+after **I'm back**, and only if the file still holds the absence in force at the
+lock, written by AFKLocker or already there, so a change the user made in
+AFKSwitch meanwhile wins. The signal is one
 instance per process, so an activation replaced by a newer one keeps the claim.
 
 Every AFKLocker session of one Windows sign-in shares the event `Local\AFKLocker.Returned`. A

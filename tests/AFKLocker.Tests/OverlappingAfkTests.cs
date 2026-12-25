@@ -277,6 +277,38 @@ namespace AFKLocker.Tests
             }
         }
 
+        [Test("with a real AFKSwitch state file: I'm back also ends an absence marked in the switch before the lock")]
+        private static void TheButtonEndsAnAbsenceMarkedBefore()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "afklocker-state-test-" + Guid.NewGuid().ToString("N"));
+            string state = Path.Combine(folder, "state.json");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                const string marked = "{\"version\":2,\"status\":\"afk\",\"since\":\"2026-01-01T00:00:00.000Z\",\"context\":null,\"generation\":115}";
+                File.WriteAllText(state, marked);
+                var prompt = new FakePrompt();
+                using (var rig = new Rig())
+                using (AfkSession session = rig.Start(prompt, new AfkSwitchSignal(folder)))
+                {
+                    ((DisplayBlanker)session.ScreensForTest).TickForTest();
+                    Assert.True(SpinWait.SpinUntil(delegate { return session.PresenceResult != null; }, 5000), "looked");
+                    rig.Unlock(session);
+                    prompt.OneSecond();
+                    Assert.False(session.HasFinished, "still away");
+                    Assert.Equal(marked, File.ReadAllText(state), "nothing written on the way");
+
+                    prompt.Press();
+                    Assert.True(session.HasFinished, "back");
+                    Assert.True(File.ReadAllText(state).Contains("available"), "back in the switch too");
+                }
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         [Test("a window left open after a return that could not be saved never ends the next absence")]
         private static void ALeftoverWindowDoesNotEndTheNextAbsence()
         {

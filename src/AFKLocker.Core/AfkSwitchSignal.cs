@@ -38,9 +38,11 @@ namespace AFKLocker.Core
         private readonly string _directory;
         private readonly TimeSpan _lockWait;
         private readonly object _sync = new object();
+        // The absence a return ends: the one written here, or the one already there at the lock.
         private bool _wroteAway;
         private long _generationWritten;
         private string _sinceWritten;
+        private string _contextFound;
 
         /// <summary>Test seam: runs once the new state is ready, just before it replaces the old one.</summary>
         internal Action BeforeReplaceForTest;
@@ -194,9 +196,8 @@ namespace AFKLocker.Core
                         if (state.Status == "afk")
                         {
                             FollowDisk(token);
-                            // The user changed it since: that absence is theirs, with no way back to offer.
-                            if (state.Generation != _generationWritten || state.Since != _sinceWritten)
-                                _wroteAway = false;
+                            // Whoever marked it, "I'm back" ends the absence the PC was locked with.
+                            Claim(state.Generation, state.Since, state.Context);
                             return Result(PresenceSignalOutcome.Unchanged, "an absence is already recorded; left as it is");
                         }
                         break;
@@ -210,18 +211,21 @@ namespace AFKLocker.Core
                 long generation = state.Kind == StateKind.Valid ? state.Generation + 1 : 1;
                 string since = Now();
                 PresenceSignalResult written = WriteState(token, "afk", since, generation);
-                if (written.Outcome == PresenceSignalOutcome.Changed)
-                {
-                    _wroteAway = true;
-                    _generationWritten = generation;
-                    _sinceWritten = since;
-                }
+                if (written.Outcome == PresenceSignalOutcome.Changed) Claim(generation, since, null);
                 return written;
             }
             finally
             {
                 ReleaseLock(token);
             }
+        }
+
+        private void Claim(long generation, string since, string context)
+        {
+            _wroteAway = true;
+            _generationWritten = generation;
+            _sinceWritten = since;
+            _contextFound = context;
         }
 
         private PresenceSignalResult BackCore()
@@ -246,12 +250,12 @@ namespace AFKLocker.Core
                 if (state.Kind == StateKind.Unreadable)
                     return Result(PresenceSignalOutcome.Failed, "the AFKSwitch state file could not be read");
                 // since as well: generations start again when the file is deleted or repaired.
-                if (state.Kind != StateKind.Valid || state.Status != "afk" || state.Context != null
+                if (state.Kind != StateKind.Valid || state.Status != "afk" || state.Context != _contextFound
                     || state.Generation != _generationWritten || state.Since != _sinceWritten)
                 {
                     _wroteAway = false;
                     return Result(PresenceSignalOutcome.Unchanged,
-                        "changed since AFKLocker marked you away; left alone");
+                        "changed since the PC was locked; left alone");
                 }
 
                 PresenceSignalResult written = WriteState(token, "available", Now(), state.Generation + 1);

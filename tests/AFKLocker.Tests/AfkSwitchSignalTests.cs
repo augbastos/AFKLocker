@@ -109,7 +109,7 @@ namespace AFKLocker.Tests
                 byte[] before = folder.StateBytes();
                 var signal = SignalFor(folder);
                 Assert.Equal(PresenceSignalOutcome.Unchanged, signal.Away().Outcome, "away");
-                Assert.False(signal.WroteAway, "not ours to answer");
+                Assert.True(signal.WroteAway, "the return can answer it");
                 Assert.True(before.SequenceEqual(folder.StateBytes()), "bytes");
                 Assert.Equal("state.json", string.Join(",", folder.Names()), "nothing else created");
             }
@@ -220,6 +220,30 @@ namespace AFKLocker.Tests
             Assert.Null(new AfkSwitchSignal(null).BackSinceUtc(), "no folder");
         }
 
+        [Test("AFKSwitch signal: Back also ends an absence that was there before the lock, with or without a note")]
+        private static void BackEndsAnEarlierAbsence()
+        {
+            foreach (string earlier in new[] { AfkWithNote, Available5.Replace("\"available\"", "\"afk\"") })
+            {
+                using (var folder = new Folder())
+                {
+                    folder.WriteState(earlier);
+                    var signal = SignalFor(folder);
+                    signal.Away();
+                    Assert.Equal(PresenceSignalOutcome.Changed, signal.Back().Outcome, earlier);
+                    Assert.True(folder.StateText().Contains("\"status\": \"available\""), folder.StateText());
+                    Assert.True(folder.StateText().Contains("\"context\": null"), folder.StateText());
+
+                    folder.WriteState(earlier);
+                    signal.Away();
+                    string later = earlier.Replace("\"generation\": ", "\"generation\": 9");
+                    folder.WriteState(later);
+                    Assert.Equal(PresenceSignalOutcome.Unchanged, signal.Back().Outcome, "changed after the lock");
+                    Assert.Equal(later, folder.StateText(), "left alone");
+                }
+            }
+        }
+
         private static void BackLeavesManualChange(Func<string, string> change)
         {
             using (var folder = new Folder())
@@ -290,8 +314,8 @@ namespace AFKLocker.Tests
             }
         }
 
-        [Test("AFKSwitch signal: Away over an absence the user set later gives up the earlier claim")]
-        private static void AwayOverAnotherAbsenceDropsTheClaim()
+        [Test("AFKSwitch signal: a new lock over an absence the user set answers that one, not the earlier one")]
+        private static void AwayOverAnotherAbsenceMovesTheClaim()
         {
             using (var folder = new Folder())
             {
@@ -303,7 +327,7 @@ namespace AFKLocker.Tests
 
                 folder.WriteState(AfkWithNote);
                 Assert.Equal(PresenceSignalOutcome.Unchanged, signal.Away().Outcome, "the user's absence");
-                Assert.False(signal.WroteAway, "no way back is offered for it");
+                Assert.Equal(PresenceSignalOutcome.Changed, signal.Back().Outcome, "the one in force at the last lock");
             }
         }
 
