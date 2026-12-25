@@ -370,8 +370,13 @@ namespace AFKLocker.Core
             }
             if (_options.Signal == null) return;
             DateTime? back = _options.Signal.BackSinceUtc();
-            // With AFK already over, only the presence is left to ask about: any return answers it.
-            if (_restored ? back != null : back > _screens.LastLockedUtc) OnPromptConfirmed();
+            if (_restored)
+            {
+                // AFK is over and only the presence was left to ask about: any return
+                // answers it, and it says nothing about another session's absence.
+                if (back != null) CompleteReturn(false);
+            }
+            else if (back > _screens.LastLockedUtc) OnPromptConfirmed();
         }
 
         internal void OnPromptConfirmed()
@@ -403,6 +408,9 @@ namespace AFKLocker.Core
             {
                 RestoreError = ex.Message;
             }
+
+            // Before the slow part: an absence started meanwhile must not see this return.
+            if (_returnConfirmed) ReleaseReturned();
 
             try
             {
@@ -481,6 +489,7 @@ namespace AFKLocker.Core
         private void CompleteReturn(bool back)
         {
             if (_finished) return;
+            if (back) ReleaseReturned();
             if (back && _options.Signal != null)
             {
                 try
@@ -494,7 +503,6 @@ namespace AFKLocker.Core
                 if (PresenceResult != null && PresenceResult.Outcome == PresenceSignalOutcome.Failed && SignalPending()
                     && _options.Signal.BackSinceUtc() == null) // already back there: nothing left to save
                 {
-                    ReleaseReturned(); // the press counts now; the window left open is about this absence only
                     ShowPrompt(PresenceFailedMessage, true);
                     return;
                 }

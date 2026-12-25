@@ -45,6 +45,7 @@ namespace AFKLocker.Tests
         {
             public DateTime? BackAt;
             public bool BackFails;
+            public Action DuringBack;
             public bool WroteAway { get { return true; } }
             public DateTime? BackSinceUtc() { return BackAt; }
 
@@ -55,6 +56,7 @@ namespace AFKLocker.Tests
 
             public PresenceSignalResult Back()
             {
+                if (DuringBack != null) DuringBack();
                 return new PresenceSignalResult(BackFails ? PresenceSignalOutcome.Failed : PresenceSignalOutcome.Unchanged, "back");
             }
         }
@@ -73,9 +75,9 @@ namespace AFKLocker.Tests
                 Power.Set(PowerSettings.LidCloseDc, (uint)LidAction.Sleep);
             }
 
-            public AfkSession Start(FakePrompt prompt, IPresenceSignal signal = null)
+            public AfkSession Start(FakePrompt prompt, IPresenceSignal signal = null, AfkMode mode = AfkMode.Protected)
             {
-                var options = new AfkOptions(AfkMode.Protected, signal, delegate { return prompt; }, LockState)
+                var options = new AfkOptions(mode, signal, delegate { return prompt; }, LockState)
                 {
                     ReturnEventName = _returned
                 };
@@ -144,6 +146,55 @@ namespace AFKLocker.Tests
             }
         }
 
+        [Test("an absence started while the last return is still being saved does not end with it")]
+        private static void AReturnBeingSavedDoesNotEndTheNextAbsence()
+        {
+            foreach (bool fails in new[] { false, true })
+            {
+                FakePrompt one = new FakePrompt(), two = new FakePrompt();
+                AfkSession next = null;
+                using (var rig = new Rig())
+                {
+                    var signal = new FakeSignal { BackFails = fails };
+                    signal.DuringBack = delegate { if (next == null) next = rig.Start(two); };
+                    using (AfkSession first = rig.Start(one, signal))
+                    {
+                        rig.Unlock(first);
+                        one.Press();
+                        using (next)
+                        {
+                            rig.Unlock(next);
+                            two.OneSecond();
+                            Assert.False(next.HasFinished, "still away, the save failed: " + fails);
+                        }
+                    }
+                }
+            }
+        }
+
+        [Test("a standard window left open does not pass on a return made behind the next lock")]
+        private static void AStandardWindowDoesNotEndTheNextAbsence()
+        {
+            FakePrompt one = new FakePrompt(), two = new FakePrompt();
+            var signal = new FakeSignal();
+            using (var rig = new Rig())
+            using (AfkSession first = rig.Start(one, signal, AfkMode.Standard))
+            {
+                rig.Unlock(first); // standard AFK is over; its window asks about the presence
+                Assert.False(first.HasFinished, "asking");
+                using (AfkSession next = rig.Start(two, signal))
+                {
+                    signal.BackAt = DateTime.UtcNow; // from a phone, behind the lock screen
+                    Thread.Sleep(30);
+                    rig.Unlock(next);
+                    one.OneSecond();
+                    two.OneSecond();
+                    Assert.True(first.HasFinished, "nothing left to ask");
+                    Assert.False(next.HasFinished, "still away");
+                }
+            }
+        }
+
         [Test("with a real AFKSwitch state file: a return written by the switch ends protected AFK and is left as it is")]
         private static void TheRealStateFileEndsIt()
         {
@@ -158,7 +209,8 @@ namespace AFKLocker.Tests
                 using (AfkSession session = rig.Start(prompt, new AfkSwitchSignal(folder)))
                 {
                     ((DisplayBlanker)session.ScreensForTest).TickForTest();
-                    Assert.True(SpinWait.SpinUntil(delegate { return File.ReadAllText(state).Contains("afk"); }, 5000), "away written");
+                    Assert.True(SpinWait.SpinUntil(delegate { return session.PresenceResult != null; }, 5000), "away written");
+                    Assert.True(File.ReadAllText(state).Contains("afk"), "in the file");
                     rig.Unlock(session);
                     prompt.OneSecond();
                     Assert.False(session.HasFinished, "still away");
