@@ -438,6 +438,63 @@ namespace AFKLocker.Tests
             }
         }
 
+        [Test("random order of locks, looks, stalls and returns: only one made after signing in ends protected AFK")]
+        private static void RandomReturns()
+        {
+            for (int seed = 1; seed <= 30; seed++)
+            {
+                var random = new Random(seed);
+                string log = "seed " + seed + ":";
+                using (var rig = new Rig(AfkMode.Protected, true))
+                {
+                    var screens = (DisplayBlanker)rig.Session.ScreensForTest;
+                    Action looks = delegate
+                    {
+                        for (int i = random.Next(4); i > 0; i--) // none at all: the program is stalled
+                        {
+                            log += " look";
+                            if (rig.Prompt.ShowCount > 0 && random.Next(2) == 0) rig.Prompt.Second();
+                            else screens.TickForTest();
+                        }
+                    };
+                    screens.TickForTest();
+                    for (int i = 0; i < 200 && !rig.Signal.WroteAway; i++) Thread.Sleep(10);
+
+                    for (int step = 0; step < 10; step++)
+                    {
+                        bool locked = rig.LockState.Locked == true;
+                        switch (random.Next(3))
+                        {
+                            case 0:
+                                log += locked ? " unlock" : " lock";
+                                rig.LockState.Locked = !locked;
+                                break;
+                            case 1:
+                                if (!locked) break;
+                                log += " back-while-locked";
+                                MarkBack(rig);
+                                screens.TickForTest(); // a locked session is looked at again before anyone signs in
+                                break;
+                            default:
+                                log += " away";
+                                rig.Signal.BackAt = null;
+                                break;
+                        }
+                        looks();
+                        Assert.False(rig.Finished, "ended without a return: " + log);
+                    }
+
+                    rig.LockState.Locked = false;
+                    looks();
+                    Assert.False(rig.Finished, "ended by the unlock: " + log);
+                    MarkBack(rig);
+                    for (int i = 0; i < 3; i++) screens.TickForTest();
+                    if (!rig.Finished) rig.Prompt.Second();
+                    Assert.True(rig.Finished, "a real return was ignored: " + log);
+                }
+            }
+        }
+
         [Test("an unknown lock state never lets the other product end protected AFK")]
         private static void UnknownLockStateEndsNothing()
         {

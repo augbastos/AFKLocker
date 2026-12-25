@@ -144,6 +144,40 @@ namespace AFKLocker.Tests
             }
         }
 
+        [Test("with a real AFKSwitch state file: a return written by the switch ends protected AFK and is left as it is")]
+        private static void TheRealStateFileEndsIt()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "afklocker-state-test-" + Guid.NewGuid().ToString("N"));
+            string state = Path.Combine(folder, "state.json");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.WriteAllText(state, "{\"version\":2,\"status\":\"available\",\"since\":\"2026-01-01T00:00:00.000Z\",\"context\":null,\"generation\":5}");
+                var prompt = new FakePrompt();
+                using (var rig = new Rig())
+                using (AfkSession session = rig.Start(prompt, new AfkSwitchSignal(folder)))
+                {
+                    ((DisplayBlanker)session.ScreensForTest).TickForTest();
+                    Assert.True(SpinWait.SpinUntil(delegate { return File.ReadAllText(state).Contains("afk"); }, 5000), "away written");
+                    rig.Unlock(session);
+                    prompt.OneSecond();
+                    Assert.False(session.HasFinished, "still away");
+
+                    Thread.Sleep(30);
+                    string back = "{\"version\":2,\"status\":\"available\",\"since\":\""
+                        + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") + "\",\"context\":null,\"generation\":7}";
+                    File.WriteAllText(state, back);
+                    prompt.OneSecond();
+                    Assert.True(session.HasFinished, "back");
+                    Assert.Equal(back, File.ReadAllText(state), "the switch's own record");
+                }
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         [Test("a window left open after a return that could not be saved never ends the next absence")]
         private static void ALeftoverWindowDoesNotEndTheNextAbsence()
         {
