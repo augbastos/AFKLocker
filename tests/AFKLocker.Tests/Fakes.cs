@@ -50,6 +50,9 @@ namespace AFKLocker.Tests
             return new Dictionary<string, uint>(_values, StringComparer.OrdinalIgnoreCase);
         }
 
+        /// <summary>Runs in the middle of putting a value back.</summary>
+        public Action DuringRollback;
+
         public int ApplySchemeCallCount;
         public readonly List<string> Writes = new List<string>();
 
@@ -139,6 +142,7 @@ namespace AFKLocker.Tests
             Writes.Add(name + "=" + value);
             _values[Key(scheme, subgroup, setting, source)] = value;
 
+            if (restoring && DuringRollback != null) DuringRollback();
             if (restoring) _applied.Remove(name);
             else _applied.Add(name);
         }

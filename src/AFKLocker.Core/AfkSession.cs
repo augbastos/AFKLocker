@@ -374,7 +374,7 @@ namespace AFKLocker.Core
             {
                 // AFK is over and only the presence was left to ask about: any return
                 // answers it, and it says nothing about another session's absence.
-                if (back != null) CompleteReturn(false);
+                if (back != null) CompleteReturn(true);
             }
             else if (back > _screens.LastLockedUtc) OnPromptConfirmed();
         }
@@ -396,6 +396,9 @@ namespace AFKLocker.Core
             if (_restored) return;
             _restored = true;
 
+            // Before anything slow: an absence started meanwhile must not see this return.
+            if (_returnConfirmed) ReleaseReturned();
+
             // Restore Windows power behaviour first. Keyboard firmware work
             // can take a moment and must not extend the temporary lid policy
             // into the user's normal session.
@@ -408,9 +411,6 @@ namespace AFKLocker.Core
             {
                 RestoreError = ex.Message;
             }
-
-            // Before the slow part: an absence started meanwhile must not see this return.
-            if (_returnConfirmed) ReleaseReturned();
 
             try
             {
