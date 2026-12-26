@@ -23,8 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
+      actions: read # the owner-approval environment's rules
       contents: read
       pull-requests: read
+    outputs:
+      needs_owner: ${{ steps.policy.outputs.needs_owner }}
     steps:
       - name: Checkout safety policy from the base revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,6 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: Check secrets and critical effects
+        id: policy
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -125,9 +129,23 @@ jobs:
             build/AFKLocker-*-setup.exe
           if-no-files-found: error
 
+  owner-approval:
+    name: Owner approval
+    # Safety leaves this change to the owner. Once every other job has passed, it waits for the approval.
+    # Safety also compares this job, itself and "CI passed" with the base: a change cannot remove its own approval.
+    needs: [safety, build]
+    if: needs.safety.outputs.needs_owner == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    environment:
+      name: owner-approval
+      deployment: false
+    steps:
+      - run: echo 'Approved by the owner.'
+
   ci-passed:
     name: CI passed
-    needs: [safety, build]
+    needs: [safety, build, owner-approval]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1
@@ -142,5 +160,6 @@ jobs:
           foreach ($job in $jobs.PSObject.Properties) {
             if ($job.Value.result -eq 'success') { continue }
             if ($job.Name -eq 'safety' -and $job.Value.result -eq 'skipped' -and $env:EVENT_NAME -eq 'push') { continue }
+            if ($job.Name -eq 'owner-approval' -and $job.Value.result -eq 'skipped' -and $jobs.safety.outputs.needs_owner -ne 'true') { continue }
             throw "Required job $($job.Name): $($job.Value.result)"
           }
