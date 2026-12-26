@@ -126,7 +126,8 @@ cd AFKLocker
 The `CI` workflow reports `Safety`, `Build` and `CI passed`. Branch protection should require
 `Safety` and `CI passed`. Safety scans PR commits and checks critical paths using the base
 revision's policy. It runs only on pull requests; `CI passed` requires every job to succeed,
-except that Safety may be skipped on pushes and manual runs.
+except that Safety may be skipped on pushes and manual runs. A change to the checks themselves
+waits in `Owner approval` for the maintainer's approval.
 
 `tools\Check-Version.ps1` fails if the version differs between files. Three scripts check the real
 system and are not part of CI, because they write to the registry, start a process or change
