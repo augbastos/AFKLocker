@@ -75,8 +75,36 @@ For long absences where you may unlock the PC from a distance:
   locks it just because nobody is using it.
 - If that window cannot be shown, protected AFK ends on the unlock instead, as in standard mode.
 
-The lock is Windows' own: protected AFK never signs in for you and never hides an unlocked screen.
-A dark screen is not protection; only the lock is.
+The lock is Windows' own: protected AFK never signs in for you. A dark screen is not protection; only
+the lock is.
+
+### Cover for remote use *(opt-in, Setup)*
+
+For protected AFK, when you unlock the PC with a remote access tool. It works the same way with any
+tool, because it looks at Windows, not at the tool:
+
+- After an unlock, every screen of the PC stays black. The cover is left out of screen captures, so
+  the remote picture stays normal.
+- The first mouse or keyboard input decides. From the PC's own devices: someone is there, and the
+  cover goes away until the next lock. From a program, as remote tools do: the cover stays, even after
+  the connection drops, and the first touch on the PC's own mouse or keyboard **locks Windows**.
+- The **I'm back** window stays above the cover. If you are at the PC and the screens are black, press
+  any key first.
+- AFKLocker only learns whether a device or a program made the input. It never reads which key, button
+  or position, and it stops listening once someone is at the PC, on a lock and on your return.
+
+Know its limits:
+
+- It hides the desktop; it does not lock it. Windows' own Start menu, notifications and security
+  prompts can still show on top.
+- Windows may not say that a precision touchpad is a device. Touching only the touchpad then counts as
+  remote use, and the next key locks Windows: sign in and press a key first.
+- A program that types or moves the mouse by itself counts as remote use. A remote tool that installs
+  its own virtual keyboard or mouse counts as someone at the PC. While a program running as
+  administrator is in front, Windows may not tell AFKLocker about input at all.
+- The black cover needs Windows 10 version 2004 or newer. Without it, only the lock on touch works;
+  Setup and Diagnostics say so.
+- So far it is tested with simulated input and hidden windows, not with a real remote session.
 
 ### AFKSwitch presence *(opt-in, Setup)*
 
@@ -172,8 +200,9 @@ username, computer name, network addresses and files.
   unlock remotely and the connection drops, the desktop stays as Windows and the remote tool leave
   it, unlocked if neither locks it. Protected AFK keeps the absence, but cannot tell a remote
   unlock from a local one, and while the session is unlocked anyone at the PC can see and use it,
-  until someone locks it. Hiding the local screen, blocking local input or locking when the connection
-  drops is the remote tool's job, not AFKLocker's; check what yours guarantees.
+  until someone locks it. **Cover for remote use** (above) hides the desktop and locks Windows when
+  someone touches the PC. Locking when the connection drops is still the remote tool's job: turn on
+  its privacy mode and its lock at the end of a session too, if it has them.
 - A monitor that ignores the off request stays lit; AFKLocker keeps asking once a minute.
 
 ## Build from source

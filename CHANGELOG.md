@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Cover for remote use** (Setup, off by default, needs protected AFK): after an unlock the PC's own
+  screens stay black, without changing the remote picture, until its own mouse or keyboard is used. If a
+  remote tool was used first, that touch locks Windows. It works with any remote tool and needs Windows
+  10 version 2004 or newer for the black cover. Tested with simulated input and hidden windows; not yet
+  with a real remote session.
+
 ## [0.8.0] - 2026-12-26
 
 Tested on Windows with injected events and simulated time, and in one real absence of about 20 hours:

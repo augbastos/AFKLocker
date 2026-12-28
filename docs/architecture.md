@@ -317,17 +317,16 @@ seconds. A lock state Windows will not report changes nothing.
 ### Protected AFK, and what it cannot know
 
 An unlock needs Windows authentication, so the **I'm back** window can only be
-reached by someone who signed in. Nothing in Windows tells a local sign-in from
-a remote one, and remote-desktop input arrives through `SendInput` like a
-keyboard, so protected AFK does not try: it keeps the absence through any
-unlock and leaves the decision to the explicit button. It never darkens an
-unlocked session (a black screen is not a lock), and it never locks one for
-being idle: after a remote connection drops without locking, the desktop is open
-to anyone at the PC until someone locks it or closes the lid. Standard AFK ends
-on the first remote input, and the desktop then stays as Windows and the remote
-tool leave it. Hiding the local screen during a remote session,
-or relocking on disconnect, belongs to the remote tool. If the window cannot be
-created, protected AFK ends on the unlock rather than leaving no way back.
+reached by someone who signed in. The unlock itself does not say whether that
+was at the PC or from a distance, so protected AFK keeps the absence through any
+unlock and leaves the decision to the explicit button. It never turns the
+displays of an unlocked session off (a black screen is not a lock), and it never
+locks one for being idle: after a remote connection drops without locking, the
+desktop is open to anyone at the PC until someone locks it or closes the lid,
+unless the cover below is on. Standard AFK ends on the first remote input, and
+the desktop then stays as Windows and the remote tool leave it. Relocking on
+disconnect belongs to the remote tool. If the window cannot be created,
+protected AFK ends on the unlock rather than leaving no way back.
 
 The summary in that window comes from `AbsenceSummary`, which only counts events the session already
 gets and leaves a line out when they cannot prove it. A light-up is a change from off to on after a
@@ -338,6 +337,32 @@ off, so with no light-up the line says only what Windows reported. If the screen
 never, that line is left out and any count becomes "at least". Sleep is counted from resume messages;
 if Windows sends none, the line says only that. Time on battery is added up by the once-a-second
 tick, which leaves out the time asleep.
+
+### The cover for remote use
+
+There is no code for any particular remote tool. The setting (`remote-guard`, off by default) uses
+two things Windows says about every one of them:
+
+- **Who made the input.** `InputOriginWindow` registers raw input for mouse and keyboard and reads only
+  its header (`RID_HEADER`), never the event. The header names the device, and is empty when a program
+  made the input with `SendInput`. That is measured, not documented; Microsoft does document that it
+  can be empty for a precision touchpad.
+- **What a capture contains.** `CurtainWindow` is a black, topmost window over all screens that lets
+  clicks through and is marked `WDA_EXCLUDEFROMCAPTURE`. Before Windows 10 version 2004 that mark
+  would turn the remote picture black, so the window is not used there. It is not used over Remote
+  Desktop either, which locks the PC's own screens by itself.
+
+| After an unlock | Cover | Next input from a device | Next input from a program |
+|---|---|---|---|
+| Nothing used yet | on | someone is there: off until the next lock | remote use: stays on |
+| In remote use | on | locks Windows, asked at most every 2 seconds | nothing |
+| Someone is there | off, not listening | nothing | nothing |
+
+A lock or a return takes the cover away and stops listening. Being idle changes nothing. The decision is
+in `DisplayBlankPolicy` with the rest; `DisplayBlanker` calls the windows behind a guard, so a failure
+there leaves protected AFK as it is without the option. Every second the **I'm back** window is put on
+top and the cover right below it. Windows draws the Start menu, notifications and security prompts above
+any program's topmost window, so the cover hides a desktop, and is not a lock.
 
 Lock state comes from `SessionSwitch` events and, once a second, from
 `WTSQuerySessionInformation(WTSSessionInfoEx)`, because a lock that completed
