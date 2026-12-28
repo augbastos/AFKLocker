@@ -116,6 +116,26 @@ namespace AFKLocker.Tests
             Assert.Equal(0, watcher.StartCount + watcher.StopCount, "the helper was never restarted");
         }
 
+        [Test("The cover for remote use is off unless the file says exactly true, and saving it changes nothing else")]
+        private static void RemoteGuardSetting()
+        {
+            Assert.False(new AutoLockSettings().RemoteGuard, "off by default");
+            Assert.False(AutoLockSettings.Deserialize("afk-mode=protected\nremote-guard=yes\n").RemoteGuard, "anything else is off");
+            Assert.True(AutoLockSettings.Deserialize("remote-guard=TRUE\n").RemoteGuard, "true is on");
+
+            var store = new FakeSettingsStore();
+            store.Save(new AutoLockSettings { AfkMode = AfkMode.Protected, AfkSwitchSignal = true });
+            var watcher = new FakeWatcherProcess();
+            Assert.True(Manager(store, watcher).SetRemoteGuard(true).Success, "saved");
+            AutoLockSettings s = AutoLockSettings.Deserialize(store.Load().Clone().Serialize());
+            Assert.True(s.RemoteGuard && s.AfkSwitchSignal && s.AfkMode == AfkMode.Protected, "only that changed");
+            Assert.Equal(0, watcher.StartCount + watcher.StopCount, "the helper was never restarted");
+
+            Assert.NotNull(AfkOptions.FromSettings(s).RemoteGuard, "used by protected AFK");
+            s.AfkMode = AfkMode.Standard;
+            Assert.Null(AfkOptions.FromSettings(s).RemoteGuard, "not by standard AFK");
+        }
+
         [Test("An unreadable settings file is not overwritten by an AFK option change")]
         private static void UnreadableFileIsNotOverwritten()
         {

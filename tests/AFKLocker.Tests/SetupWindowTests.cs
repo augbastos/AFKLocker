@@ -412,6 +412,7 @@ namespace AFKLocker.Tests
                 all.TrayIconEnabled = true;
                 all.AfkMode = AfkMode.Protected;
                 all.AfkSwitchSignal = true;
+                all.RemoteGuard = true;
                 using (var rig = new SetupWindowRig().With(all))
                 {
                     string before = rig.Settings.Load().Serialize();

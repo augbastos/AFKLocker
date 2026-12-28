@@ -643,8 +643,13 @@ namespace AFKLocker.Core
             return SaveSingle(delegate(AutoLockSettings s) { s.AfkSwitchSignal = enabled; });
         }
 
+        public AutoLockResult SetRemoteGuard(bool enabled)
+        {
+            return SaveSingle(delegate(AutoLockSettings s) { s.RemoteGuard = enabled; });
+        }
+
         /// <summary>
-        /// Saves one AFK-session option. Neither option needs the helper - AFK
+        /// Saves one AFK-session option. No such option needs the helper - AFK
         /// sessions read the file when they start - so unlike <see cref="Apply"/>
         /// this never restarts it or touches the sign-in entry.
         /// </summary>

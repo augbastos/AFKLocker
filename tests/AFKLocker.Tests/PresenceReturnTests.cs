@@ -52,6 +52,7 @@ namespace AFKLocker.Tests
             public event EventHandler Confirmed;
             public event EventHandler Dismissed;
             public event EventHandler Tick;
+            public IntPtr Handle { get { return IntPtr.Zero; } }
 
             public void Show(string message, bool canDismiss)
             {

@@ -29,7 +29,10 @@ namespace AFKLocker.Core
         /// <summary>Protected AFK saw an unlock: offer the "I'm back" button.</summary>
         ShowReturn,
 
-        /// <summary>Protected AFK, unlocked: lock Windows, on a lid close or to retry a lock it did not do.</summary>
+        /// <summary>
+        /// Protected AFK, unlocked: lock Windows. The lid closed, someone touched
+        /// a PC in remote use, or Windows did not do an earlier lock.
+        /// </summary>
         Relock,
 
         /// <summary>The battery reached the plan's low level: give power back to Windows.</summary>
@@ -66,6 +69,8 @@ namespace AFKLocker.Core
         /// <summary>How long Windows gets to confirm the first lock before it counts as not done.</summary>
         public static readonly TimeSpan LockConfirmTimeout = TimeSpan.FromSeconds(30);
 
+        public static readonly TimeSpan GuardLockRetry = TimeSpan.FromSeconds(2);
+
         public const string LockNotConfirmedReason = "Windows did not lock the session";
 
         private readonly AfkMode _mode;
@@ -85,6 +90,8 @@ namespace AFKLocker.Core
         private DateTime? _lastSingleUtc;
         private DateTime? _lastRelitUtc;
         private bool _powerReleased;
+        private bool _usedRemotely;
+        private DateTime _guardLockNotBeforeUtc = DateTime.MinValue;
 
         public DisplayBlankPolicy(uint inputAtStart)
             : this(inputAtStart, AfkMode.Standard, AfkClock.Now)
@@ -122,6 +129,10 @@ namespace AFKLocker.Core
 
         public string StopReason { get; private set; }
 
+        public bool GuardsRemoteUse { get; set; }
+
+        public bool GuardUp { get; private set; }
+
         /// <summary>Until when the current burst keeps asking for display-off.</summary>
         public DateTime BurstUntilUtc
         {
@@ -152,11 +163,11 @@ namespace AFKLocker.Core
         }
 
         /// <summary>
-        /// A changed GetLastInputInfo tick is all AFKLocker learns about input.
-        /// It never receives a key, button, position or character. Input during
-        /// the short arming window is the activating click and is ignored. In
-        /// protected AFK, input never ends AFK: it only keeps a locked screen lit
-        /// for <see cref="SignInGrace"/>, and puts off a retry of a failed lock.
+        /// A changed GetLastInputInfo tick says only that there was input, never
+        /// a key, button, position or character. Input during the short arming
+        /// window is the activating click and is ignored. In protected AFK, input
+        /// never ends AFK: it only keeps a locked screen lit for
+        /// <see cref="SignInGrace"/>, and puts off a retry of a failed lock.
         /// </summary>
         public BlankAction HandleInput(uint lastInputTick, bool exitArmed)
         {
@@ -171,6 +182,27 @@ namespace AFKLocker.Core
             _lastInputUtc = now;
             if (now > _idleSinceUtc) _idleSinceUtc = now;
             return BlankAction.Nothing;
+        }
+
+        public BlankAction HandleInputOrigin(bool fromDevice)
+        {
+            if (!GuardUp) return BlankAction.Nothing;
+            if (!fromDevice)
+            {
+                _usedRemotely = true;
+                return BlankAction.Nothing;
+            }
+            if (!_usedRemotely)
+            {
+                GuardUp = false;
+                return BlankAction.Nothing;
+            }
+
+            DateTime now = _clock();
+            if (now < _guardLockNotBeforeUtc) return BlankAction.Nothing;
+            _guardLockNotBeforeUtc = now + GuardLockRetry;
+            _relockNotBeforeUtc = now + RelockIdle;
+            return BlankAction.Relock;
         }
 
         public BlankAction HandleLid(LidState state)
@@ -214,6 +246,11 @@ namespace AFKLocker.Core
             bool wasLocked = _locked;
             _locked = false;
             _idleSinceUtc = now;
+            if (wasLocked)
+            {
+                GuardUp = GuardsRemoteUse;
+                _usedRemotely = false;
+            }
             return wasLocked ? BlankAction.ShowReturn : BlankAction.Nothing;
         }
 
@@ -229,7 +266,9 @@ namespace AFKLocker.Core
             if (_stopped || !_locked || _clock() - _startedUtc < LockConfirmTimeout) return BlankAction.Nothing;
             if (_mode == AfkMode.Standard) return StopBecause(LockNotConfirmedReason);
             _relockNotBeforeUtc = _clock() + RelockIdle;
-            return HandleUnlocked();
+            BlankAction action = HandleUnlocked();
+            GuardUp = false;
+            return action;
         }
 
         public BlankAction HandleLocked()
@@ -237,6 +276,7 @@ namespace AFKLocker.Core
             if (_stopped) return BlankAction.Nothing;
             bool wasUnlocked = !_locked;
             _locked = true;
+            GuardUp = false;
             _relockNotBeforeUtc = null;
             // Standard AFK only ever sees its own initial lock here.
             return wasUnlocked && ShouldBeDark ? StartBurst(_clock()) : BlankAction.Nothing;
@@ -349,6 +389,7 @@ namespace AFKLocker.Core
         private BlankAction StopBecause(string reason)
         {
             _stopped = true;
+            GuardUp = false;
             StopReason = reason;
             return BlankAction.Stop;
         }
@@ -435,6 +476,8 @@ namespace AFKLocker.Core
         private int _batteryPercent = -1;
         private bool _running;
         private bool _disposed;
+        private bool _guardRunning;
+        private IntPtr _prompt;
 
         public DisplayBlanker(IDisplayController displays, IUserInputMonitor input)
             : this(displays, input, AfkMode.Standard, null, null, null, -1)
@@ -490,6 +533,19 @@ namespace AFKLocker.Core
         /// </summary>
         internal DateTime LastLockedUtc { get; set; }
 
+        internal IRemoteGuard Guard { get; set; }
+
+        internal bool Guarding
+        {
+            get { return _guardRunning; }
+        }
+
+        internal void KeepAboveGuard(IntPtr prompt)
+        {
+            _prompt = prompt;
+            KeepGuardOnTop();
+        }
+
         /// <summary>What happened so far, for the "I'm back" window.</summary>
         internal string Summary
         {
@@ -500,7 +556,8 @@ namespace AFKLocker.Core
         {
             if (_running) return true;
 
-            _policy = new DisplayBlankPolicy(SafeLastInput(), _mode, _clock);
+            _policy = new DisplayBlankPolicy(SafeLastInput(), _mode, _clock) { GuardsRemoteUse = Guard != null };
+            if (Guard != null) Guard.Input += OnInputOrigin;
             _summary = new AbsenceSummary(_clock);
             _running = true;
             _stateKnown = false;
@@ -564,6 +621,7 @@ namespace AFKLocker.Core
         private void OnTick()
         {
             if (!_running) return;
+            KeepGuardOnTop();
             _summary.Tick();
             ReconcileLockState();
             // One "unlocked" answer is not acted on yet, but nothing may go dark on it.
@@ -628,6 +686,38 @@ namespace AFKLocker.Core
             if (!_running) return;
             _summary.Unlocked();
             Apply(_policy.HandleUnlocked());
+        }
+
+        private void OnInputOrigin(bool fromDevice)
+        {
+            if (_running) Apply(_policy.HandleInputOrigin(fromDevice));
+        }
+
+        private void SyncGuard()
+        {
+            bool wanted = _running && _policy.GuardUp;
+            if (wanted == _guardRunning) return;
+            _guardRunning = wanted;
+            try
+            {
+                if (wanted) Guard.Start();
+                else Guard.Stop(_prompt);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private void KeepGuardOnTop()
+        {
+            if (!_guardRunning) return;
+            try
+            {
+                Guard.KeepOnTop(_prompt);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private bool ObserveInput()
@@ -696,6 +786,7 @@ namespace AFKLocker.Core
 
         private void Apply(BlankAction action)
         {
+            SyncGuard();
             switch (action)
             {
                 case BlankAction.TurnOff:
@@ -781,6 +872,8 @@ namespace AFKLocker.Core
         {
             if (!_running) return;
             _running = false;
+            SyncGuard();
+            if (Guard != null) Guard.Input -= OnInputOrigin;
             DisposeTimer(ref _tick);
             DisposeTimer(ref _burst);
 

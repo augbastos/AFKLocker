@@ -107,6 +107,7 @@ namespace AFKLocker.Tests
 
         private static CheckBox Protected(SetupForm form) { return Field<CheckBox>(form, "_protectedCheck"); }
         private static CheckBox Signal(SetupForm form) { return Field<CheckBox>(form, "_signalCheck"); }
+        private static CheckBox Guard(SetupForm form) { return Field<CheckBox>(form, "_guardCheck"); }
 
         private static void AssertNoSideEffects(Rig rig, string when)
         {
@@ -158,6 +159,24 @@ namespace AFKLocker.Tests
                 Assert.False(rig.Settings.Load().AfkSwitchSignal, "signal off again");
 
                 AssertNoSideEffects(rig, "after four toggles");
+            }
+        }
+
+        [Test("the cover for remote use can only be switched on together with protected AFK, and is remembered")]
+        private static void GuardNeedsProtectedAfk()
+        {
+            using (var rig = new Rig())
+            {
+                SetupForm form = rig.Open(false);
+                Assert.False(Guard(form).Checked || Guard(form).Enabled, "off, and unavailable in standard AFK");
+                Protected(form).Checked = true;
+                Assert.True(Guard(form).Enabled, "available in protected AFK");
+                Guard(form).Checked = true;
+                Assert.True(rig.Settings.Load().RemoteGuard, "saved");
+                Assert.True(Guard(rig.Open(false)).Checked, "still on when Setup is opened again");
+                Render(rig.Form, "setup-remote-guard.png");
+                AssertNoSideEffects(rig, "after the cover option");
+                Assert.False(Guard(rig.Open(true)).Enabled, "disabled while elevated");
             }
         }
 
@@ -238,6 +257,8 @@ namespace AFKLocker.Tests
                     {
                         { "protected box", Protected(form) },
                         { "protected note", Field<Label>(form, "_protectedNote") },
+                        { "guard box", Guard(form) },
+                        { "guard note", Field<Label>(form, "_guardNote") },
                         { "signal box", Signal(form) },
                         { "signal note", Field<Label>(form, "_signalNote") }
                     };

@@ -104,6 +104,11 @@ namespace AFKLocker.Core.Diagnostics
             }
         }
 
+        public string RemoteCoverProblem
+        {
+            get { return WindowsRemoteGuard.Problem(); }
+        }
+
         private static string ReadCurrentVersion(string valueName)
         {
             try

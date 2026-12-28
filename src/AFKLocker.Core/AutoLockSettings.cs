@@ -32,6 +32,8 @@ namespace AFKLocker.Core
         /// <summary>Whether AFKLocker tells AFKSwitch about a confirmed lock. Off by default.</summary>
         public bool AfkSwitchSignal { get; set; }
 
+        public bool RemoteGuard { get; set; }
+
         public AutoLockSettings()
         {
             // Manual with no hotkey is the default and stays the default. A
@@ -56,7 +58,8 @@ namespace AFKLocker.Core
                 Hotkey = Hotkey ?? HotkeyBinding.Empty,
                 TrayIconEnabled = TrayIconEnabled,
                 AfkMode = AfkMode,
-                AfkSwitchSignal = AfkSwitchSignal
+                AfkSwitchSignal = AfkSwitchSignal,
+                RemoteGuard = RemoteGuard
             };
         }
 
@@ -95,6 +98,7 @@ namespace AFKLocker.Core
             text.AppendLine("tray-icon-enabled=" + (TrayIconEnabled ? "true" : "false"));
             text.AppendLine("afk-mode=" + (AfkMode == AfkMode.Protected ? "protected" : "standard"));
             text.AppendLine("afkswitch-signal=" + (AfkSwitchSignal ? "true" : "false"));
+            text.AppendLine("remote-guard=" + (RemoteGuard ? "true" : "false"));
             return text.ToString();
         }
 
@@ -136,6 +140,9 @@ namespace AFKLocker.Core
 
                 if (key == "afkswitch-signal" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
                     settings.AfkSwitchSignal = true;
+
+                if (key == "remote-guard" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                    settings.RemoteGuard = true;
 
                 if (key == "hotkey")
                 {

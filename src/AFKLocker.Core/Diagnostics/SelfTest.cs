@@ -21,6 +21,8 @@ namespace AFKLocker.Core.Diagnostics
 
         /// <summary>Manufacturer and model, or null when the user did not opt in.</summary>
         string DeviceModel { get; }
+
+        string RemoteCoverProblem { get; }
     }
 
     /// <summary>Options the user controls before a report is produced.</summary>
@@ -377,6 +379,16 @@ namespace AFKLocker.Core.Diagnostics
             report.Fact("autostart.correct", autostart.State == AutostartState.Correct);
 
             CheckHotkey(report, settings);
+
+            report.Fact("afklocker.remoteGuard", settings.RemoteGuard);
+            if (settings.RemoteGuard)
+            {
+                string problem = _environment.RemoteCoverProblem;
+                report.Add(Section, "afk.remoteGuard", "Cover for remote use",
+                    problem == null ? CheckOutcome.Pass : CheckOutcome.Warning,
+                    problem == null ? "This PC can cover its screens without hiding the remote picture."
+                                    : "The screens cannot be covered: " + problem);
+            }
 
             report.Add(Section, "afk.consistency", "Configuration consistent",
                 status.IsConsistent ? CheckOutcome.Pass : CheckOutcome.Fail,

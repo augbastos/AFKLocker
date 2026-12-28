@@ -61,11 +61,12 @@ namespace AFKLocker.Tests
             AutoLockSettings settings = AutoLockSettings.Deserialize(string.Join("\r\n", OldSettings));
             settings.AfkMode = AfkMode.Protected;
             settings.AfkSwitchSignal = true;
+            settings.RemoteGuard = true;
 
             string[] written = settings.Serialize().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
             Assert.Equal(string.Join("\n", OldSettings), string.Join("\n", written.Take(OldSettings.Length)),
                 "version number and 0.7.0 lines are unchanged");
-            Assert.Equal("afk-mode=protected\nafkswitch-signal=true", string.Join("\n", written.Skip(OldSettings.Length)),
+            Assert.Equal("afk-mode=protected\nafkswitch-signal=true\nremote-guard=true", string.Join("\n", written.Skip(OldSettings.Length)),
                 "only new keys follow");
         }
 

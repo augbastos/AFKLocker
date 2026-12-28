@@ -5,8 +5,8 @@ namespace AFKLocker.Core
 {
     /// <summary>
     /// The explicit return. It can only be reached from a signed-in desktop, so
-    /// pressing it always follows Windows authentication. It cannot tell a
-    /// person at the PC from someone signed in remotely; nothing in Windows can.
+    /// pressing it always follows Windows authentication. It does not ask
+    /// whether that person is at the PC or signed in remotely.
     /// </summary>
     public interface IReturnPrompt : IDisposable
     {
@@ -22,6 +22,8 @@ namespace AFKLocker.Core
 
         /// <summary>Once a second from the first <see cref="Show"/> until disposal.</summary>
         event EventHandler Tick;
+
+        IntPtr Handle { get; }
     }
 
     public sealed class ReturnPromptWindow : IReturnPrompt
@@ -64,6 +66,11 @@ namespace AFKLocker.Core
         public event EventHandler Confirmed;
         public event EventHandler Dismissed;
         public event EventHandler Tick;
+
+        public IntPtr Handle
+        {
+            get { return _form == null ? IntPtr.Zero : _form.Handle; }
+        }
 
         public void Show(string message, bool canDismiss)
         {

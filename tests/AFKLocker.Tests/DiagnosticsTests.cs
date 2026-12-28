@@ -20,6 +20,7 @@ namespace AFKLocker.Tests
         public bool IsElevated { get; set; }
         public string InstallLocation { get; set; }
         public string DeviceModel { get; set; }
+        public string RemoteCoverProblem { get; set; }
 
         public static FakeEnvironmentProbe Typical()
         {
@@ -208,6 +209,27 @@ namespace AFKLocker.Tests
 
             Assert.Equal(OverallResult.Passed, report.Overall, "passed");
             Assert.Equal(0, report.Errors.Count, "no errors");
+        }
+
+        [Test("The cover for remote use is reported only when it is on, with the reason it cannot work")]
+        private static void RemoteCoverIsReported()
+        {
+            var settings = new FakeSettingsStore();
+            FakeEnvironmentProbe environment = FakeEnvironmentProbe.Typical();
+            environment.RemoteCoverProblem = "it needs Windows 10 version 2004 or newer.";
+            Func<DiagnosticCheck> check = delegate
+            {
+                return new SelfTest(ReadyMachine(), new FakePowerInformation(), new InMemoryBackupStore(), settings,
+                    new FakeAutostartRegistry(), new FakeWatcherProcess(), environment, TestRedactor.Create(), ExistingFile())
+                    .Run(new SelfTestOptions()).Checks.FirstOrDefault(c => c.Id == "afk.remoteGuard");
+            };
+            Assert.Null(check(), "off: not mentioned");
+
+            settings.Save(new AutoLockSettings { AfkMode = AfkMode.Protected, RemoteGuard = true });
+            Assert.Equal(CheckOutcome.Warning, check().Outcome, "warned");
+            Assert.True(check().Detail.Contains("version 2004"), "says why");
+            environment.RemoteCoverProblem = null;
+            Assert.Equal(CheckOutcome.Pass, check().Outcome, "works");
         }
 
         [Test("A machine that reports no lid fails, and says why")]

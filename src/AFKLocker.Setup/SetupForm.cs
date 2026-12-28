@@ -90,6 +90,8 @@ namespace AFKLocker.Setup
         private readonly Label _afkHeader = new Label();
         private readonly CheckBox _protectedCheck = new CheckBox();
         private readonly Label _protectedNote = new Label();
+        private readonly CheckBox _guardCheck = new CheckBox();
+        private readonly Label _guardNote = new Label();
         private readonly CheckBox _signalCheck = new CheckBox();
         private readonly Label _signalNote = new Label();
 
@@ -359,12 +361,22 @@ namespace AFKLocker.Setup
                 "Typing, opening the lid or unlocking (also remotely) does not end AFK; the I'm back button does. "
                 + "The PC stays awake, and Windows stays locked until you sign in.");
 
+            _guardCheck.Text = "Cover the screens during remote use";
+            _guardCheck.AutoSize = true;
+            _guardCheck.CheckedChanged += OnRemoteGuardChanged;
+
+            string coverProblem = WindowsRemoteGuard.Problem();
+            StyleNote(_guardNote, width - 20,
+                "For Protected AFK. After an unlock the screens stay black until someone "
+                + "touches this PC. After remote use, that locks Windows."
+                + (coverProblem == null ? "" : " The screens cannot be covered on this PC: " + coverProblem));
+
             _signalCheck.Text = "Tell AFKSwitch when the PC locks";
             _signalCheck.AutoSize = true;
             _signalCheck.CheckedChanged += OnAfkSwitchSignalChanged;
 
             StyleNote(_signalNote, width - 20,
-                "Off by default. After Windows confirms the lock, AFKLocker marks you away in AFKSwitch, "
+                "After Windows confirms the lock, AFKLocker marks you away in AFKSwitch, "
                 + "and marks you back when you press I'm back. Marking yourself back there on the unlocked PC ends AFK too.");
 
             _applyButton.Text = "Apply configuration";
@@ -398,7 +410,7 @@ namespace AFKLocker.Setup
                 _hotkeyHeader, _hotkeyCheck, _hotkeyBox, _hotkeyClear, _hotkeyNote, _hotkeyStatus,
                 _trayHeader, _trayCheck, _trayNote, _trayStatus,
                 _lightingHeader, _lightingCheck, _lightingNote, _lightingStatus,
-                _afkHeader, _protectedCheck, _protectedNote, _signalCheck, _signalNote,
+                _afkHeader, _protectedCheck, _protectedNote, _guardCheck, _guardNote, _signalCheck, _signalNote,
                 _readinessHeader, _planLabel, _checksPanel, _separator, _summaryLabel,
                 _batteryCheck, _batteryNote,
                 _applyButton, _restoreButton, _diagnosticsButton, _closeButton
@@ -518,7 +530,13 @@ namespace AFKLocker.Setup
             y = _protectedCheck.Bottom + 2;
 
             _protectedNote.Location = new Point(right + 20, y);
-            y = _protectedNote.Bottom + 12;
+            y = _protectedNote.Bottom + 8;
+
+            _guardCheck.Location = new Point(right + 2, y);
+            y = _guardCheck.Bottom + 2;
+
+            _guardNote.Location = new Point(right + 20, y);
+            y = _guardNote.Bottom + 8;
 
             _signalCheck.Location = new Point(right + 2, y);
             y = _signalCheck.Bottom + 2;
@@ -768,12 +786,14 @@ namespace AFKLocker.Setup
 
             _loading = true;
             _protectedCheck.Checked = settings.AfkMode == AfkMode.Protected;
+            _guardCheck.Checked = settings.RemoteGuard;
             _signalCheck.Checked = settings.AfkSwitchSignal;
             _loading = false;
 
-            // Neither needs the helper, only the settings file. The elevated
+            // None needs the helper, only the settings file. The elevated
             // window leaves it alone, like the other background options.
             _protectedCheck.Enabled = !_elevated;
+            _guardCheck.Enabled = !_elevated && _protectedCheck.Checked;
             _signalCheck.Enabled = !_elevated;
         }
 
@@ -1063,6 +1083,26 @@ namespace AFKLocker.Setup
             catch (Exception ex)
             {
                 ShowMessage("Could not change Protected AFK.\r\n\r\n" + ex.Message, MessageBoxIcon.Warning);
+            }
+
+            RefreshAfkOptions();
+        }
+
+        private void OnRemoteGuardChanged(object sender, EventArgs e)
+        {
+            if (_loading) return;
+
+            try
+            {
+                AutoLockResult result = _autoLock.SetRemoteGuard(_guardCheck.Checked);
+                if (!result.Success)
+                    ShowMessage(DescribeFailure("The cover for remote use could not be changed.", result),
+                        MessageBoxIcon.Warning);
+            }
+            catch (Exception ex)
+            {
+                ShowMessage("Could not change the cover for remote use.\r\n\r\n" + ex.Message,
+                    MessageBoxIcon.Warning);
             }
 
             RefreshAfkOptions();

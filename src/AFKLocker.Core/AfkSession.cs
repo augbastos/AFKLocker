@@ -36,6 +36,8 @@ namespace AFKLocker.Core
         /// </summary>
         public string ReturnEventName { get; set; }
 
+        public IRemoteGuard RemoteGuard { get; set; }
+
         /// <summary>The options a user chose in Setup, wired to Windows.</summary>
         public static AfkOptions FromSettings(AutoLockSettings settings)
         {
@@ -45,7 +47,8 @@ namespace AFKLocker.Core
             return new AfkOptions(settings.AfkMode, signal,
                 delegate { return new ReturnPromptWindow(); }, new WindowsSessionLockState())
             {
-                ReturnEventName = @"Local\AFKLocker.Returned"
+                ReturnEventName = @"Local\AFKLocker.Returned",
+                RemoteGuard = settings.RemoteGuard && settings.AfkMode == AfkMode.Protected ? new WindowsRemoteGuard() : null
             };
         }
     }
@@ -66,6 +69,9 @@ namespace AFKLocker.Core
             "You are still away: AFKLocker keeps this PC awake.\r\n" +
             "Leaving again? Lock it with Win+L or close the lid.\r\n\r\n" +
             "Press I'm back when you are at the PC.";
+
+        internal const string GuardMessage =
+            "Screens black at the PC? Press any key there first.";
 
         internal const string LowBatteryLine = "Low battery: AFKLocker stopped keeping it awake.";
 
@@ -160,7 +166,7 @@ namespace AFKLocker.Core
             options = options ?? AfkOptions.Standard;
             lighting = lighting ?? new NoKeyboardLightingSession();
             var screens = new DisplayBlanker(displays, input, options.Mode, locker, options.LockState,
-                null, power.ReadLowBatteryPercent(FallbackLowBatteryPercent));
+                null, power.ReadLowBatteryPercent(FallbackLowBatteryPercent)) { Guard = options.RemoteGuard };
             var session = new AfkSession(screens, power, lighting, recovery, options);
 
             try
@@ -283,7 +289,7 @@ namespace AFKLocker.Core
         internal void OnReturnOffered()
         {
             ShowPrompt(_screens.LockSeen
-                ? ProtectedMessage + "\r\n\r\n" + _screens.Summary + (_gavePowerBack ? "\r\n" + LowBatteryLine : "")
+                ? ProtectedMessage + (_screens.Guarding ? "\r\n" + GuardMessage : "") + "\r\n\r\n" + _screens.Summary + (_gavePowerBack ? "\r\n" + LowBatteryLine : "")
                 : UnconfirmedLockMessage, false);
         }
 
@@ -338,6 +344,7 @@ namespace AFKLocker.Core
                     _prompt.Tick += delegate { WatchForReturn(); };
                 }
                 _prompt.Show(message, canDismiss);
+                _screens.KeepAboveGuard(_prompt.Handle);
                 WatchForReturn(); // the user may already have come back in the other product
             }
             catch (Exception)
