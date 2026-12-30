@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
-      actions: read
+      actions: read # the owner-approval environment's rules
       contents: read
       pull-requests: read
     outputs:
