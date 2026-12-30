@@ -42,7 +42,7 @@ namespace AFKLocker.Tests
             Assert.Equal("ci.yml,dependabot-automerge.yml,release.yml",
                 string.Join(",", Directory.GetFiles(Path.Combine(Root, ".github/workflows"), "*.yml")
                     .Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal)), "only the old safety workflow moves");
-            Assert.Equal("Safety,Build,Installer cycle,Portable companion (${{ matrix.name }}),CI passed", string.Join(",", Regex.Matches(workflow, @"^    name: (.+)$",
+            Assert.Equal("Safety,Build,Installer cycle,Portable companion (${{ matrix.name }}),Owner approval,CI passed", string.Join(",", Regex.Matches(workflow, @"^    name: (.+)$",
                 RegexOptions.Multiline).Cast<Match>().Select(match => match.Groups[1].Value)), "stable check names");
             Assert.True(workflow.Contains("  push:\n    branches: [main]"), "main pushes");
             Assert.True(workflow.Contains("  pull_request:\n    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review]"), "PR triggers retained");
@@ -72,8 +72,12 @@ namespace AFKLocker.Tests
             // The source folder portable/ must never be the staging folder of the Windows zip.
             Assert.False(Regex.IsMatch(Read(".github/workflows/release.yml"), @"(-Path|README\.md) portable\b"), "release staging");
             string gate = Job(workflow, "ci-passed");
-            Assert.True(gate.Contains("needs: [safety, build, portable, installer]"), "gate waits for every job");
+            Assert.True(gate.Contains("needs: [safety, build, portable, installer, owner-approval]"), "gate waits for every job");
             Assert.True(gate.Contains("if: always()"), "gate reports failures and cancellations");
+            string approval = Job(workflow, "owner-approval");
+            Assert.True(approval.Contains("\n    needs: [safety, build, portable, installer]\n    if: needs.safety.outputs.needs_owner == 'true'\n"),
+                "an owner change waits for the approval once every other job passed");
+            Assert.True(approval.Contains("\n    environment:\n      name: owner-approval\n"), "the wait uses the protected environment");
             Assert.True(gate.Contains("timeout-minutes: 1"), "bounded gate");
         }
 
@@ -138,10 +142,13 @@ namespace AFKLocker.Tests
                     "printf \"%s\\n\" \"$*\" > \"$SCAN_ARGS\"\n" +
                     "[ -e .gitleaksignore ] || [ -e .gitleaks.toml ] && echo present >> \"$SCAN_ARGS\"\n" +
                     "exit 0\n");
-                WriteScript(Path.Combine(fake, "git"), "printf '%s\\n' \"$HEAD_SHA_FAKE\"\n");
+                WriteScript(Path.Combine(fake, "git"),
+                    "case \"$1\" in merge-base) echo \"$2\"; exit ;; show) echo '  owner-approval:'; exit ;; esac\n" +
+                    "printf '%s\\n' \"$HEAD_SHA_FAKE\"\n");
                 WriteScript(Path.Combine(fake, "gh"),
                     "case \"$*\" in\n" +
                     "  *'/pulls/'*) printf '%s\\n' \"$CHANGED_FILES\" ;;\n" +
+                    "  *'/environments/owner-approval'*) echo required_reviewers ;;\n" +
                     "  *'/contents/.github?ref='*) printf '%s\\n' \"$BASE_ENTRIES\" ;;\n" +
                     "  *) exit 99 ;;\n" +
                     "esac\n");
@@ -168,6 +175,7 @@ namespace AFKLocker.Tests
                 env["SCAN_ARGS"] = Path.Combine(work, "scan-args").Replace('\\', '/');
                 env["CHANGED_FILES"] = changedFiles;
                 env["BASE_ENTRIES"] = "scripts\nworkflows";
+                env["GITHUB_OUTPUT"] = Path.Combine(work, "output").Replace('\\', '/');
                 using (var process = Process.Start(start))
                 {
                     if (!process.WaitForExit(30000))
@@ -176,6 +184,8 @@ namespace AFKLocker.Tests
                         throw new AssertionException("safety.sh timed out.");
                     }
                     string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+                    string answerFile = Path.Combine(work, "output");
+                    if (File.Exists(answerFile)) output += File.ReadAllText(answerFile);
                     string argsFile = Path.Combine(work, "scan-args");
                     return new[] { process.ExitCode.ToString(), output, File.Exists(argsFile) ? File.ReadAllText(argsFile) : "" };
                 }
@@ -208,8 +218,9 @@ namespace AFKLocker.Tests
             foreach (string path in new[] { ".gitleaksignore", "sub/.gitleaks.toml", ".gitattributes" })
             {
                 run = RunPolicy(null, new string('a', 40), FakeHead, path);
-                Assert.Equal("1", run[0], run[1]);
+                Assert.Equal("0", run[0], run[1]);
                 Assert.True(run[1].Contains("changes what the secret scan sees"), "needs owner: " + path);
+                Assert.True(run[1].Contains("needs_owner=true"), "waits for the owner: " + path);
             }
         }
 
@@ -244,6 +255,15 @@ foreach ($eventName in 'pull_request', 'push', 'workflow_dispatch') {
       try { & $gate } catch { $passed = $false }
       if ($passed -ne $expected) { throw ('Unexpected gate result: ' + $eventName + '/' + $safety + '/' + $pair) }
     }
+  }
+}
+foreach ($needsOwner in 'true', 'false') {
+  foreach ($approval in 'success', 'failure', 'skipped', 'cancelled') {
+    $env:EVENT_NAME = 'pull_request'
+    $env:NEEDS_JSON = @{ safety = @{ result = 'success'; outputs = @{ needs_owner = $needsOwner } }; 'owner-approval' = @{ result = $approval } } | ConvertTo-Json -Depth 4 -Compress
+    $passed = $true
+    try { & $gate } catch { $passed = $false }
+    if ($passed -ne ($approval -eq 'success' -or ($approval -eq 'skipped' -and $needsOwner -eq 'false'))) { throw ('Unexpected approval result: ' + $needsOwner + '/' + $approval) }
   }
 }");
             test.AppendLine("exit 0");
