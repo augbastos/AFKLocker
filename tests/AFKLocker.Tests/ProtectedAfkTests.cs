@@ -26,7 +26,7 @@ namespace AFKLocker.Tests
         {
             var policy = new DisplayBlankPolicy(StartInput, mode, delegate { return clock.Now; });
             policy.Begin();
-            policy.HandleLid(LidState.Closed); // registration's sync reading
+            policy.HandleLid(LidState.Closed);
             return policy;
         }
 
@@ -112,7 +112,6 @@ namespace AFKLocker.Tests
             Assert.Equal(BlankAction.Relock, policy.HandleLid(LidState.Closed), "leaving");
             Assert.Equal(BlankAction.Nothing, policy.HandleLid(LidState.Opened), "opening asks for nothing");
 
-            // Windows refused that lock: it was asked for, so it is asked for again.
             clock.Advance(DisplayBlankPolicy.RelockIdle);
             Assert.Equal(BlankAction.Relock, policy.HandleTick(true), "tried again");
 
@@ -187,7 +186,7 @@ namespace AFKLocker.Tests
             clock.Advance(DisplayBlankPolicy.BurstDuration);
 
             int bursts = 0, singles = 0, nothing = 0;
-            for (int i = 0; i < 120; i++) // a monitor that relights every 5 s for 10 minutes
+            for (int i = 0; i < 120; i++)
             {
                 BlankAction action = policy.HandleDisplayState(DisplayState.On, true);
                 if (action == BlankAction.TurnOff) bursts++;
@@ -294,7 +293,7 @@ namespace AFKLocker.Tests
             string name = mode + ", " + latency.TotalMilliseconds + " ms";
 
             int requests = 0;
-            DateTime? redetectAt = clock.Now + latency; // the activation request
+            DateTime? redetectAt = clock.Now + latency;
             DateTime? litSince = null;
             Action request = delegate
             {
@@ -312,7 +311,7 @@ namespace AFKLocker.Tests
                     litSince = clock.Now;
                     if (IsOff(policy.HandleTopologyChange())) request();
                 }
-                if (clock.Now < policy.BurstUntilUtc && policy.ShouldBeDark) request(); // the burst timer
+                if (clock.Now < policy.BurstUntilUtc && policy.ShouldBeDark) request();
                 if (step % 5 == 0 && IsOff(policy.HandleTick(false))) request();
 
                 if (litSince.HasValue && clock.Now - litSince.Value > TimeSpan.FromSeconds(61))
@@ -353,7 +352,6 @@ namespace AFKLocker.Tests
                 if (IsOff(policy.HandleTick(true))) requests++;
             }
 
-            // Six bursts, then one a minute: about 1,440 a day, never one per second.
             Assert.True(requests <= 24 * 60 + DisplayBlankPolicy.MaxBursts + 1, "bounded: " + requests);
             Assert.True(requests >= 24 * 60 - 1, "but never gives up: " + requests);
         }
@@ -395,7 +393,6 @@ namespace AFKLocker.Tests
             Assert.Equal(BlankAction.Nothing, policy.HandleReturn(), "second return");
         }
 
-        // --- restore only what AFKLocker changed ------------------------------
 
         private sealed class FakeExecutionState : IExecutionStateController
         {
@@ -429,7 +426,7 @@ namespace AFKLocker.Tests
                 using (var mode = new TemporaryPowerMode(power, new FakeExecutionState(), path))
                 {
                     mode.Enter();
-                    power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown); // the user, mid-AFK
+                    power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown);
                 }
 
                 Assert.Equal((uint)LidAction.Shutdown, power.Get(PowerSettings.LidCloseAc), "the user's choice wins");

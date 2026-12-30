@@ -99,7 +99,7 @@ class LockCommand(unittest.TestCase):
         self.assertEqual(spy.log, [])
         self.assertEqual(procs, [])
         self.assertNotIn(("xset", "dpms", "force", "off"), system.runner.calls)
-        self.assertGreaterEqual(system.clock.now - 1000.0, 9.0)  # waited about the timeout
+        self.assertGreaterEqual(system.clock.now - 1000.0, 9.0)
 
     def test_timeout_flag(self):
         system, world, procs = gnome(never=True)
@@ -108,7 +108,6 @@ class LockCommand(unittest.TestCase):
         self.assertLess(system.clock.now - 1000.0, 5.0)
 
     def test_no_state_reader_means_not_confirmed(self):
-        # a desktop that gives no lock state: the request goes out, nothing can confirm it
         runner = Runner()
         runner.on(["loginctl", "lock-session", "2"], (0, "", ""))
         system = fake_system("linux", env=linux_env("sway", "wayland"), tools=("loginctl",),
@@ -220,19 +219,19 @@ class KeepAwake(unittest.TestCase):
         spy = SpyPresence()
         code, out, err = run_cli(["lock", "--signal-afkswitch", "--keep-awake"], system, spy)
         self.assertEqual(code, 0)
-        self.assertEqual(len(procs), 2)  # logind's hold and GNOME's
+        self.assertEqual(len(procs), 2)
         self.assertTrue(all(p.terminated for p in procs))
         self.assertGreaterEqual(system.clock.now - 1000.0, 20 * 3600)
         self.assertLess(system.clock.now - 1000.0, 20 * 3600 + 30)
         self.assertIn("keep-awake: held (the system lists the inhibitor)", out)
         self.assertIn("unlocked: keep-awake released", out)
         self.assertIn("Run 'back'", out)
-        self.assertEqual(spy.log, ["away"])  # never back by itself
+        self.assertEqual(spy.log, ["away"])
         argv = procs[0].argv
         self.assertEqual(argv[:2], ["systemd-inhibit", "--what=idle:sleep"])
         self.assertIn("--who=AFKLocker", argv)
         self.assertIn("--mode=block", argv)
-        self.assertEqual(argv[-1], "4242")  # tied to this process
+        self.assertEqual(argv[-1], "4242")
 
     def test_inhibitor_that_cannot_start_does_not_touch_the_lock(self):
         system, world, procs = gnome(spawn_error=OSError(2, "No such file"))
@@ -242,7 +241,7 @@ class KeepAwake(unittest.TestCase):
         self.assertIn("lock: confirmed", out)
         self.assertEqual(spy.log, ["away"])
         self.assertIn("keep-awake could not start", err)
-        self.assertLess(system.clock.now - 1000.0, 5.0)  # no hold loop without an inhibitor
+        self.assertLess(system.clock.now - 1000.0, 5.0)
 
     def test_inhibitor_that_exits_at_once_is_reported_as_not_held(self):
         created = []
@@ -353,7 +352,7 @@ class LowBattery(unittest.TestCase):
         self.assertIn("battery at 10%", out)
         self.assertIn("The session is locked", out)
         self.assertIn("Run 'back'", out)
-        self.assertLess(system.clock.now - 1000.0, 1020)  # the hold ended, long before the unlock
+        self.assertLess(system.clock.now - 1000.0, 1020)
 
     def test_held_on_external_power_at_a_low_level(self):
         system, world, procs = gnome(unlock_after=600)
@@ -437,7 +436,7 @@ class Concurrent(unittest.TestCase):
         system, world, procs = gnome()
         first = self.presence(system)
         self.assertEqual(run_cli(["lock", "--signal-afkswitch"], system, first)[0], 0)
-        world.requested_at = None  # unlocked again; now `back` starts, and a new lock overtakes it
+        world.requested_at = None
         back = self.presence(system)
         take = back._take_lock
 
@@ -455,7 +454,7 @@ class Concurrent(unittest.TestCase):
         presence = self.presence(system)
         take = presence._take_lock
 
-        def unlock_first():  # e.g. another writer held the state for a few seconds
+        def unlock_first():
             world.requested_at = None
             return take()
         presence._take_lock = unlock_first
@@ -555,7 +554,7 @@ class BackCommand(unittest.TestCase):
                       "context": "a manual note", "generation": 2}
             with open(os.path.join(folder, "state.json"), "w") as handle:
                 json.dump(manual, handle)
-            world.unlock_after = 0  # the session is unlocked now
+            world.unlock_after = 0
             code, out, err = run_cli(["back"], system, presence)
             self.assertEqual(code, 0)
             self.assertIn("Unchanged", out)
@@ -571,7 +570,7 @@ class BackCommand(unittest.TestCase):
                                   monotonic=system.monotonic, sleep=system.sleep)
             self.assertEqual(run_cli(["lock", "--signal-afkswitch", "--keep-awake"], system, presence)[0], 0)
             with open(os.path.join(folder, "state.json")) as handle:
-                self.assertEqual(json.load(handle)["status"], "afk")  # still away: no automatic back
+                self.assertEqual(json.load(handle)["status"], "afk")
             code, out, err = run_cli(["back"], system, presence)
             self.assertEqual(code, 0)
             self.assertIn("marked back", out)
@@ -679,7 +678,6 @@ class MacFlow(unittest.TestCase):
         self.assertIn("--hold-lid exists only on Linux", err)
 
 
-# ----------------------------------------------------------- random sequences --
 
 SEEDS = (1, 2, 3, 7, 42, 99, 2024, 31337)
 
@@ -724,14 +722,14 @@ class Randomised(unittest.TestCase):
                 aways = [e for e in events if e[0] == "away"]
                 self.assertNotIn("back", [e[0] for e in events], label)
                 self.assertLessEqual(len(aways), 1, label)
-                if first_true is None or first_true >= 20:  # a 10 s window holds about 20 observations
+                if first_true is None or first_true >= 20:
                     self.assertEqual(code, 3, label)
                     self.assertEqual(aways, [], label)
                     self.assertEqual(procs, [], label)
                 else:
                     self.assertEqual(code, 0, label)
                     self.assertEqual(len(aways), 1, label)
-                    self.assertGreater(aways[0][1], first_true, label)  # after the confirming read
+                    self.assertGreater(aways[0][1], first_true, label)
                 for proc in procs:
                     self.assertTrue(proc.terminated or proc.code is not None, label)
 
@@ -759,7 +757,7 @@ class Randomised(unittest.TestCase):
                         return None
                     with open(path) as handle:
                         return json.load(handle)
-                claim_gen = None  # the model of what the claim should hold
+                claim_gen = None
                 for step in range(40):
                     op = rng.choice(["lock", "lock_never", "back_locked", "back", "manual_afk",
                                      "manual_back", "manual_note"])

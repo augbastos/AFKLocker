@@ -34,7 +34,6 @@ namespace AFKLocker.Setup
             }
             catch (Exception)
             {
-                // The user dismissing the UAC prompt lands here. Nothing to do.
                 return false;
             }
         }
@@ -73,9 +72,6 @@ namespace AFKLocker.Setup
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            // Opens diagnostics straight away, without the main window. Useful
-            // when someone is being talked through a problem, and it makes the
-            // window reachable from a script.
             if (HasFlag(args, DiagnosticsFlag))
                 return RunDiagnosticsOnly();
 
@@ -114,17 +110,11 @@ namespace AFKLocker.Setup
                 var configurator = new PowerConfigurator(new WindowsPowerConfiguration(), new FileBackupStore());
                 RestoreResult result = configurator.RestoreAll();
 
-                // A setting that could not be put back is the case the caller
-                // most needs to hear about, and it does not throw - it comes
-                // back as a skipped entry. Returning 0 for it told the
-                // uninstaller everything was fine while the machine was still
-                // configured for closed-lid operation.
+                // A setting that was not put back comes as skipped, not thrown: 0 would hide it from the uninstaller.
                 return result.Skipped.Count > 0 ? ExitPartial : ExitOk;
             }
             catch (Exception)
             {
-                // Never block an uninstall on this. The backup files stay on disk
-                // so the values can still be restored by hand.
                 return ExitFailed;
             }
         }
@@ -141,17 +131,12 @@ namespace AFKLocker.Setup
                 AutoLockResult result = CreateAutoLockManager().Cleanup();
                 if (result.Success) return ExitOk;
 
-                // The distinction matters to the uninstaller. A sign-in entry
-                // that survived will keep trying to start a program that is
-                // about to be deleted; a helper that would not stop is untidy
-                // but goes away at the next sign-out.
                 return result.Failure == AutoLockFailure.AutostartFailed
                     ? ExitFailed
                     : ExitPartial;
             }
             catch (Exception)
             {
-                // Never block an uninstall on this.
                 return ExitFailed;
             }
         }

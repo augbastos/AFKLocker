@@ -56,9 +56,7 @@ namespace AFKLocker.Core
         private const int WTSSessionInfoEx = 25;
         private const int WTS_SESSIONSTATE_LOCK = 0;
         private const int WTS_SESSIONSTATE_UNLOCK = 1;
-        // WTSINFOEXW: DWORD Level, 4 bytes of padding (the union holds LARGE_INTEGERs,
-        // so it is 8-byte aligned), then WTSINFOEX_LEVEL1_W: SessionId, SessionState,
-        // SessionFlags. Measured on Windows 11 x64: flags at 16, state at 12.
+        // WTSINFOEXW on x64 has 4 bytes of padding after Level: state at 12, flags at 16.
         private const int SessionFlagsOffset = 16;
         private static readonly IntPtr CurrentServer = IntPtr.Zero;
         private const int CurrentSession = -1;
@@ -95,7 +93,7 @@ namespace AFKLocker.Core
         internal static bool? FromBuffer(byte[] data)
         {
             if (data == null || data.Length < SessionFlagsOffset + 4) return null;
-            if (BitConverter.ToInt32(data, 0) != 1) return null; // only Level 1 is documented
+            if (BitConverter.ToInt32(data, 0) != 1) return null;
             int flags = BitConverter.ToInt32(data, SessionFlagsOffset);
             if (flags == WTS_SESSIONSTATE_LOCK) return true;
             if (flags == WTS_SESSIONSTATE_UNLOCK) return false;

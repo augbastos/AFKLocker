@@ -92,9 +92,7 @@ namespace AFKLocker.Setup
         {
             if (!Focused) return base.ProcessCmdKey(ref msg, keyData);
 
-            // Alt and F10 arrive here rather than through KeyDown, because
-            // Windows treats them as menu keys. Binding Alt+something is
-            // perfectly reasonable, so they are handled rather than passed on.
+            // Alt and F10 arrive here, not through KeyDown: Windows treats them as menu keys.
             const int WM_SYSKEYDOWN = 0x0104;
             if (msg.Msg == WM_SYSKEYDOWN && keyData != CloseWindow)
             {
@@ -139,7 +137,6 @@ namespace AFKLocker.Setup
         {
             Keys key = keyData & Keys.KeyCode;
 
-            // On the way to a combination, not a choice yet.
             if (key == Keys.ControlKey || key == Keys.ShiftKey || key == Keys.Menu
                 || key == Keys.LWin || key == Keys.RWin)
                 return;
@@ -149,8 +146,6 @@ namespace AFKLocker.Setup
             if ((keyData & Keys.Alt) != 0) modifiers |= HotkeyModifiers.Alt;
             if ((keyData & Keys.Shift) != 0) modifiers |= HotkeyModifiers.Shift;
 
-            // Whether it makes a sensible hotkey is HotkeyBinding's call, and the
-            // form says why when it does not.
             Choose(new HotkeyBinding(modifiers, (uint)key));
         }
 

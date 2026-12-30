@@ -60,7 +60,6 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
     exit $LASTEXITCODE
 }
 
-# Compile in a temporary folder, load from memory, remove the folder.
 $csc = @('Framework64', 'Framework') |
     ForEach-Object { Join-Path $env:WINDIR "Microsoft.NET\$_\v4.0.30319\csc.exe" } |
     Where-Object { Test-Path $_ } | Select-Object -First 1

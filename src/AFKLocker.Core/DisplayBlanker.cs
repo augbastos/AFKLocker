@@ -85,7 +85,7 @@ namespace AFKLocker.Core
         private bool _stopped;
         private bool _locked = true;
         private DateTime _idleSinceUtc;
-        private DateTime? _relockNotBeforeUtc; // null: no lock left to retry
+        private DateTime? _relockNotBeforeUtc;
         private DateTime _burstUntilUtc = DateTime.MinValue;
         private DateTime? _lastSingleUtc;
         private DateTime? _lastRelitUtc;
@@ -209,11 +209,7 @@ namespace AFKLocker.Core
         {
             if (_stopped) return BlankAction.Nothing;
 
-            // Windows reports the current value when lid notifications are
-            // registered and may send it again later (after resume, say). Only
-            // a reading that differs from the last one is a transition. The
-            // first one never is: an initial "open" must not undo the
-            // display-off requested by Begin().
+            // The first lid reading is never a transition: an initial "open" must not undo the display-off.
             if (_lidReading == state) return BlankAction.Nothing;
             bool first = !_lidReading.HasValue;
             _lidReading = state;
@@ -221,9 +217,6 @@ namespace AFKLocker.Core
 
             _lidOpen = state == LidState.Opened;
 
-            // An unlocked session's screens belong to whoever signed in, but
-            // closing the lid is leaving: AFK holds the lid at "Do nothing", so
-            // nothing else would lock or sleep the PC.
             if (!_locked)
             {
                 if (_lidOpen) return BlankAction.Nothing;
@@ -231,8 +224,6 @@ namespace AFKLocker.Core
                 return BlankAction.Relock;
             }
 
-            // A deliberate close is answered in full, outside the relight budget,
-            // and nobody is signing in any more.
             if (!_lidOpen) _lastInputUtc = null;
             return _lidOpen ? BlankAction.TurnOn : StartBurst(_clock());
         }
@@ -278,16 +269,13 @@ namespace AFKLocker.Core
             _locked = true;
             GuardUp = false;
             _relockNotBeforeUtc = null;
-            // Standard AFK only ever sees its own initial lock here.
             return wasUnlocked && ShouldBeDark ? StartBurst(_clock()) : BlankAction.Nothing;
         }
 
         /// <summary>A monitor was added, removed or re-detected.</summary>
         public BlankAction HandleTopologyChange()
         {
-            // Remembered until a request goes out. A re-detected monitor can be
-            // lit while Windows still calls the display off, so nothing later
-            // would say that this one still needs an answer.
+            // A re-detected monitor can be lit while Windows still calls the display off.
             _relightPending = true;
             return ShouldBeDark ? Relit(_clock()) : BlankAction.Nothing;
         }
@@ -357,15 +345,13 @@ namespace AFKLocker.Core
 
         private BlankAction Relit(DateTime now)
         {
-            // Already bursting: one extra request, without extending the burst.
             if (now < _burstUntilUtc)
             {
                 _relightPending = false;
                 return BlankAction.TurnOffOnce;
             }
 
-            // The budget comes back only after a quiet window: a monitor that
-            // keeps relighting stays on the slow path instead of earning new bursts.
+            // The budget comes back only after a quiet window, or a monitor that keeps relighting earns endless bursts.
             if (_lastRelitUtc.HasValue && now - _lastRelitUtc.Value >= BurstWindow) _bursts = 0;
             _lastRelitUtc = now;
             if (_bursts < MaxBursts)
@@ -606,7 +592,6 @@ namespace AFKLocker.Core
         public bool Return()
         {
             if (!_running || _policy.SessionLocked) return false;
-            // The button lives on the signed-in desktop; only a positive "locked" refuses it.
             if (_lockState != null && SafeIsLocked() == true) return false;
             Apply(_policy.HandleReturn());
             return true;
@@ -829,7 +814,6 @@ namespace AFKLocker.Core
                     }
                     catch (Exception)
                     {
-                        // The policy already scheduled the next attempt.
                     }
                     break;
 
@@ -852,7 +836,6 @@ namespace AFKLocker.Core
             }
             catch (Exception)
             {
-                // A listener's failure must not stop the screens or the session.
             }
         }
 

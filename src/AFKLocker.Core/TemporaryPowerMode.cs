@@ -88,12 +88,10 @@ namespace AFKLocker.Core
             AcquireSessionLock();
             try
             {
-                // Only the lock owner writes shared power-plan values. A second
-                // AFKLocker process still holds its own execution request, while
-                // the first process remains responsible for restoring the plan.
+                // Only the lock owner writes the shared power-plan values.
                 if (_ownsPowerValues)
                 {
-                    SetAsideDamagedSnapshot(); // it must not refuse every AFK session from now on
+                    SetAsideDamagedSnapshot();
                     RestoreStaleSnapshot();
                     Guid scheme = _power.GetActiveScheme();
                     PowerBackup snapshot = CaptureOriginals(scheme);
@@ -198,8 +196,6 @@ namespace AFKLocker.Core
             }
             catch (PowerSettingNotFoundException)
             {
-                // Desktops and a few firmware implementations expose no lid
-                // setting. The execution request still prevents idle sleep.
             }
         }
 
@@ -250,9 +246,7 @@ namespace AFKLocker.Core
                 PowerSettingRef setting = PowerSettings.ByKey(entry.Key);
                 if (!IsLidSetting(setting)) continue;
 
-                // Only undo what this session did: a value that was already
-                // Do nothing was never changed, and one that is no longer Do
-                // nothing was changed by the user since, and wins.
+                // Put back only what this session changed and the user has not changed since.
                 if (entry.Value == (uint)LidAction.DoNothing || !StillDoNothing(snapshot.Scheme, setting))
                     continue;
 
@@ -268,8 +262,7 @@ namespace AFKLocker.Core
                 }
             }
 
-            // Re-activate only when this is still the active plan; otherwise
-            // activating it would switch the user's plan back.
+            // Re-activating a plan that is no longer active would switch the user's plan back.
             if (wrote && snapshot.Scheme == _power.GetActiveScheme())
             {
                 try
@@ -303,7 +296,6 @@ namespace AFKLocker.Core
             }
             catch (Exception)
             {
-                // Unreadable: restoring is the safer guess, as before this check existed.
                 return true;
             }
         }
@@ -369,9 +361,6 @@ namespace AFKLocker.Core
             Exception restoreError = null;
             try
             {
-                // If this was a secondary activation and the original owner
-                // crashed, the file lock is now available and this process can
-                // recover the snapshot before it exits.
                 if (!_ownsPowerValues) AcquireSessionLock();
                 if (_ownsPowerValues) RestoreStaleSnapshot();
             }

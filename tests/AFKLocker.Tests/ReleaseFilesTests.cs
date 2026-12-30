@@ -47,8 +47,6 @@ namespace AFKLocker.Tests
             Assert.True(search >= 0 && search < question, "looks for a backup before asking");
         }
 
-        // A throwaway copy of the files the version check reads, so the real changelog can be dated
-        // or not without changing what this test sees.
         private static int CheckVersion(string heading, string arguments)
         {
             string work = Path.Combine(Path.GetTempPath(), "afklocker-version-" + Guid.NewGuid().ToString("N"));
@@ -96,7 +94,6 @@ namespace AFKLocker.Tests
             Assert.Equal(0, CheckVersion("## [1.2.3] - Unreleased", ""), "without a tag, work in progress passes");
         }
 
-        // Runs the real script on a dummy setup file; returns the exit code and what it wrote, by file name.
         private static int WingetManifests(string setupName, Dictionary<string, string> written)
         {
             string work = Path.Combine(Path.GetTempPath(), "afklocker-winget-" + Guid.NewGuid().ToString("N"));
@@ -145,7 +142,6 @@ namespace AFKLocker.Tests
                 Assert.True(manifest.Contains("PackageVersion: '" + version + "'\n"), "version in every file");
             string installer = written["augbastos.AFKLocker.installer.yaml"];
             foreach (string required in new[] {
-                // SHA-256 of "abc".
                 "InstallerSha256: BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD\n",
                 "InstallerUrl: https://github.com/augbastos/AFKLocker/releases/download/v" + version +
                     "/AFKLocker-" + version + "-setup.exe\n",

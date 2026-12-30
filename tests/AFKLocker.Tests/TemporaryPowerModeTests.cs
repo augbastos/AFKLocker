@@ -103,7 +103,6 @@ namespace AFKLocker.Tests
             stale.RecordOriginal(PowerSettings.LidCloseDc.Key, (uint)LidAction.Hibernate);
             File.WriteAllText(path, stale.Serialize());
 
-            // Simulate the values left behind by a killed AFKLocker process.
             power.Set(PowerSettings.LidCloseAc, (uint)LidAction.DoNothing);
             power.Set(PowerSettings.LidCloseDc, (uint)LidAction.DoNothing);
 
@@ -174,7 +173,7 @@ namespace AFKLocker.Tests
             stale.RecordOriginal(PowerSettings.LidCloseAc.Key, (uint)LidAction.Sleep);
             stale.RecordOriginal(PowerSettings.LidCloseDc.Key, (uint)LidAction.Hibernate);
             File.WriteAllText(path, stale.Serialize());
-            power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown); // changed after the kill
+            power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown);
             power.Set(PowerSettings.LidCloseDc, (uint)LidAction.DoNothing);
 
             new TemporaryPowerMode(power, new FakeExecutionState(), path).Recover();
@@ -194,7 +193,7 @@ namespace AFKLocker.Tests
             first.Enter();
             second.Enter();
             first.Dispose();
-            power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown); // the user
+            power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown);
             int writes = power.Writes.Count;
 
             second.Dispose();

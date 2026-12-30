@@ -44,7 +44,6 @@ namespace AFKLocker.Tests
 
             public Rig()
             {
-                // Nothing may reach a screen, and nothing may probe real hardware.
                 SetupForm.DialogHook = delegate(string text, MessageBoxButtons buttons, MessageBoxIcon icon)
                 {
                     Dialogs.Add(text);

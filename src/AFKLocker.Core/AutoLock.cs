@@ -139,8 +139,7 @@ namespace AFKLocker.Core
             if (mode != LockMode.Automatic || snapshot == null)
                 return AutoLockWarning.None;
 
-            // Keyed off the lid setting, like readiness: some firmware reports
-            // LidPresent = false on machines that do have a lid.
+            // Keyed off the lid setting: some firmware reports LidPresent = false on machines that do have a lid.
             if (!snapshot[PowerSettings.LidCloseAc].IsPresent)
                 return AutoLockWarning.NoLidReported;
 
@@ -203,11 +202,7 @@ namespace AFKLocker.Core
         /// </summary>
         public AutoLockDecision Handle(LidState state)
         {
-            // Windows delivers the current lid position as soon as the watcher
-            // registers. That is a state, not a transition. Acting on it would
-            // lock the session of someone working on an external monitor with
-            // the laptop docked and shut - which is exactly the setup where
-            // that would be most unwelcome.
+            // The first reading is a state, not a transition: acting on it would lock a docked laptop in use.
             if (!_sawFirstEvent)
             {
                 _sawFirstEvent = true;
@@ -217,8 +212,6 @@ namespace AFKLocker.Core
 
             if (state == LidState.Opened)
             {
-                // Opening the lid must never unlock. Windows stays on the lock
-                // screen and the user signs in normally.
                 _lastState = state;
                 return AutoLockDecision.IgnoredLidOpened;
             }

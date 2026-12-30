@@ -117,8 +117,8 @@ namespace AFKLocker.Core
             PowerSettingRef setting, uint desired)
         {
             SettingValue current = snapshot[setting];
-            if (!current.IsPresent) return;      // not available on this machine
-            if (current.Value == desired) return; // already correct
+            if (!current.IsPresent) return;
+            if (current.Value == desired) return;
             changes.Add(new PlannedChange(setting, current.Value, desired));
         }
     }
@@ -271,14 +271,7 @@ namespace AFKLocker.Core
                         string.Format("{0} could not be changed: {1}",
                             change.Setting.DisplayName, ex.Message));
 
-                    // Access denied is not a defect, it is a prompt to elevate,
-                    // and Setup already has a path for it. Rethrowing keeps that
-                    // path working - but only after unwinding, so elevation
-                    // never restarts from a half-configured machine.
-                    // Rethrow only when there is nothing left to tell. If the
-                    // rollback could not put everything back, the user needs to
-                    // hear what is still changed more than Setup needs to offer
-                    // elevation - and rethrowing would discard exactly that.
+                    // Unwind before rethrowing: elevation must never restart from a half-configured machine.
                     if (IsAccessDenied(ex) && unwound.IsClean) throw;
 
                     return unwound;
@@ -293,31 +286,16 @@ namespace AFKLocker.Core
                 }
                 catch (Exception ex)
                 {
-                    // The values were written but never activated. Leaving them
-                    // is the worst of both worlds: not in effect, yet different
-                    // from what the user had.
                     ApplyResult unwound = RollBack(plan, applied, skipped, backup,
                         "The settings were written but Windows would not activate them: " + ex.Message);
 
-                    // Rethrow only when there is nothing left to tell. If the
-                    // rollback could not put everything back, the user needs to
-                    // hear what is still changed more than Setup needs to offer
-                    // elevation - and rethrowing would discard exactly that.
                     if (IsAccessDenied(ex) && unwound.IsClean) throw;
 
                     return unwound;
                 }
             }
 
-            // Re-save so a setting that turned out to be missing, or is back at
-            // its original value, is not left in the backup, which would make
-            // restore report work it did not do.
-            //
-            // Deliberately not a reason to roll back, and deliberately not
-            // allowed to escape. The settings are applied and working, and the
-            // backup written before the first write is still on disk - this save
-            // only tidies it. Undoing a good configuration because a tidy-up
-            // failed would be the worse outcome by far.
+            // Not a reason to roll back: the settings work, and the first backup is still on disk.
             foreach (PlannedChange change in applied)
             {
                 uint original;
@@ -364,8 +342,6 @@ namespace AFKLocker.Core
                 }
                 catch (Exception ex)
                 {
-                    // A rollback that itself fails is exactly the state a user
-                    // needs told, rather than a clean-looking failure message.
                     residue.Add(string.Format("{0} is still set to {1}: {2}",
                         change.Setting.DisplayName, change.DesiredValue, ex.Message));
                 }
@@ -383,8 +359,7 @@ namespace AFKLocker.Core
                 }
             }
 
-            // Kept deliberately. This is the only record of the original values,
-            // and it is needed most in exactly the case that just happened.
+            // Kept on purpose: this is the only record of the original values.
             try
             {
                 _backups.Save(backup);
@@ -452,8 +427,7 @@ namespace AFKLocker.Core
                 }
             }
 
-            // Only the active plan needs re-activating to pick up the written
-            // values; activating an inactive one would switch the user's plan.
+            // Activating an inactive plan would switch the user's plan.
             if (restored > 0 && backup.Scheme == _power.GetActiveScheme())
                 _power.ApplyScheme(backup.Scheme);
 

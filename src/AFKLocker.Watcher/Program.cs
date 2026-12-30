@@ -105,19 +105,11 @@ namespace AFKLocker.Watcher
             }
             catch (Exception)
             {
-                // Settings that exist but cannot be read no longer pretend to be
-                // the defaults, because that let callers overwrite them. Here it
-                // means this process cannot know what to register, and a helper
-                // that registers nothing while claiming to be ready is the
-                // failure this handshake exists to prevent. Exiting says so.
                 return ExitSettingsUnreadable;
             }
 
             HelperFeatures features = settings.RequiredFeatures;
 
-            // Nothing is switched on. Exiting with a distinct code is the honest
-            // answer: a process that stayed alive doing nothing would make
-            // "helper running" stop meaning anything.
             if (features == HelperFeatures.None)
                 return ExitNothingToDo;
 
@@ -126,9 +118,6 @@ namespace AFKLocker.Watcher
             bool wantsTray = (features & HelperFeatures.TrayIcon) != 0;
 
             bool createdNew;
-            // One helper per session. A second launch - autostart plus a manual
-            // start, say - exits with a distinct code so the caller can tell
-            // "already covered" from "failed".
             using (var instanceLock = new Mutex(true, WatcherController.RunningMutexName, out createdNew))
             {
                 if (!createdNew)
@@ -142,9 +131,7 @@ namespace AFKLocker.Watcher
                 using (var sessionState = new SessionStateTracker())
                 using (var helperWindow = new LidNotificationWindow())
                 {
-                    // Both events can outlive a process that crashed while a
-                    // handle was open elsewhere. Start from a known state rather
-                    // than inheriting whatever the last run left behind.
+                    // Both events can outlive a crashed process: start from a known state.
                     readySignal.Reset();
                     stopSignal.Reset();
 
@@ -157,15 +144,11 @@ namespace AFKLocker.Watcher
 
                     var screens = new ScreenHolder(locker, displays, inputMonitor);
 
-                    // The window must exist before anything is registered on it.
                     if (!helperWindow.Create())
                         return ExitLidNotificationFailed;
 
-                    // --- lid, when Automatic is on -------------------------------
                     if (wantsLid)
                     {
-                        // The one lid step that can genuinely fail. Without it the
-                        // process would sit there looking healthy and never lock.
                         if (!helperWindow.StartLidNotifications())
                             return ExitLidNotificationFailed;
 
@@ -173,20 +156,11 @@ namespace AFKLocker.Watcher
                         {
                             if (policy.Handle(e.State) != AutoLockDecision.Locked) return;
 
-                            // Turning the panel dark is the lid's job on a single
-                            // screen. With an external monitor attached it is not:
-                            // closing the lid makes Windows reconfigure the
-                            // displays, and that reconfiguration wakes the external
-                            // one back up - after the lock - leaving the lock screen
-                            // lit on a desk the user has walked away from.
-                            //
-                            // The policy already locked, so only the screens are
-                            // left to deal with here.
+                            // With an external monitor, closing the lid makes Windows wake it again after the lock.
                             screens.DarkenAlreadyLocked();
                         };
                     }
 
-                    // --- hotkey, when it is switched on --------------------------
                     var hotkeys = new WindowsHotkeyRegistrar(helperWindow.Handle);
                     bool hotkeyMissing = false;
                     try
@@ -201,9 +175,6 @@ namespace AFKLocker.Watcher
                                 hotkeyMissing = true;
                             }
 
-                            // Exactly what double-clicking the icon does, through
-                            // exactly the same code. A second implementation of
-                            // "lock and darken" is how the two drift apart.
                             helperWindow.HotkeyPressed += delegate
                             {
                                 screens.StartAndLock();
@@ -212,8 +183,7 @@ namespace AFKLocker.Watcher
 
                         helperWindow.CloseRequested += delegate { Application.ExitThread(); };
 
-                        // Another process asking us to stop arrives on a pool
-                        // thread; bounce it onto the message loop's thread.
+                        // This arrives on a pool thread.
                         RegisteredWaitHandle registration2 = ThreadPool.RegisterWaitForSingleObject(
                             stopSignal, delegate { helperWindow.RequestClose(); }, null,
                             Timeout.Infinite, true);
@@ -226,10 +196,6 @@ namespace AFKLocker.Watcher
                         Icon trayImage = null;
                         try
                         {
-                            // --- tray icon, when it is switched on -----------------
-                            // Created before the ready signal like every other
-                            // feature. A click goes through the same delegate
-                            // body as the hotkey, so the two cannot drift apart.
                             if (wantsTray)
                             {
                                 trayImage = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -247,23 +213,16 @@ namespace AFKLocker.Watcher
 
                             TrimWorkingSet();
 
-                            // Everything above succeeded: the slot is held, session
-                            // tracking is live, the window exists, and every feature
-                            // that was asked for is registered and working. Only now
-                            // is this helper able to do its job. Without the
-                            // hotkey it never says so, and Setup repairs it.
+                            // Ready only here, once every feature that was asked for works.
                             if (!hotkeyMissing) readySignal.Set();
 
                             Application.Run();
                         }
                         finally
                         {
-                            // Stop claiming readiness the moment we start going away,
-                            // so nothing sees a ready signal from a dying process.
                             readySignal.Reset();
 
-                            // Hidden before disposal, or Explorer keeps showing a
-                            // ghost icon until the mouse passes over it.
+                            // Hidden before disposal, or Explorer keeps a ghost icon.
                             if (tray != null)
                             {
                                 tray.Visible = false;
@@ -275,16 +234,7 @@ namespace AFKLocker.Watcher
                             registration2.Unregister(null);
                             screens.Dispose();
 
-                            // Before the mutex, deliberately. Releasing the slot
-                            // first would let a replacement helper start and try
-                            // to register the same combination while this one
-                            // still holds it - Windows would refuse with
-                            // "already registered", and a reconfiguration that
-                            // is only ever this process handing over to itself
-                            // would fail for a conflict with nobody.
-                            //
-                            // The outer finally repeats this for the paths that
-                            // never reach here; Unregister is idempotent.
+                            // Before the mutex: a replacement helper would fail to register the same hotkey.
                             hotkeys.Dispose();
 
                             instanceLock.ReleaseMutex();
@@ -292,9 +242,6 @@ namespace AFKLocker.Watcher
                     }
                     finally
                     {
-                        // Releasing the reservation is not optional. A hotkey left
-                        // registered by a process that is gone is a combination
-                        // nobody can use and nobody can release.
                         hotkeys.Dispose();
                     }
                 }
@@ -367,7 +314,6 @@ namespace AFKLocker.Watcher
                 }
                 catch (Exception)
                 {
-                    // Starting the session below asks again.
                 }
             }
 
@@ -389,8 +335,6 @@ namespace AFKLocker.Watcher
                 }
                 catch (Exception)
                 {
-                    // Cosmetic. A machine that locked but kept its screens on is
-                    // still locked, and that is the guarantee.
                     return null;
                 }
             }
@@ -438,10 +382,6 @@ namespace AFKLocker.Watcher
             WriteLine("  state     : " + DescribeState(state));
             WriteLine("  autostart : " + AutostartInspector.Describe(entry.State));
 
-            // The autostart entry is part of the answer, not decoration. A helper
-            // that is Ready but whose sign-in entry points somewhere else will
-            // simply not come back tomorrow, and exiting 0 on that would make
-            // --status agree with a machine the rest of the code calls broken.
             bool wanted = settings.RequiredFeatures != HelperFeatures.None;
 
             if (!wanted)

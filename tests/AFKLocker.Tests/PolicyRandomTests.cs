@@ -36,7 +36,7 @@ namespace AFKLocker.Tests
             public bool ReturnCalled;
             public bool PowerReleased;
             public LidState? LidReading;
-            public bool LidOpened; // what the readings mean: the first one is never a transition
+            public bool LidOpened;
             public int BackoffSingles;
             public DateTime? LastBackoffSingle;
             public readonly List<DateTime> ReliteStarts = new List<DateTime>();
@@ -75,7 +75,6 @@ namespace AFKLocker.Tests
                 Seen.TryGetValue(action, out count);
                 Seen[action] = count + 1;
 
-                // After Stop every handler is a no-op.
                 if (wasStopped && action != BlankAction.Nothing)
                     Fail("after Stop, " + name + " returned " + action);
                 if (action == BlankAction.Stop && !Policy.Stopped)
@@ -83,7 +82,6 @@ namespace AFKLocker.Tests
                 if (Policy.Stopped && !StopSeen)
                 {
                     StopSeen = true;
-                    // Protected AFK stops only through the explicit return.
                     if (Mode == AfkMode.Protected && name != "return")
                         Fail("protected AFK stopped through " + name);
                     if (action != BlankAction.Stop)
@@ -116,8 +114,6 @@ namespace AFKLocker.Tests
 
                 if (reliteHandler)
                 {
-                    // An out-of-burst TurnOffOnce can only come from the slow path:
-                    // at most one per BackoffInterval.
                     if (action == BlankAction.TurnOffOnce && !inBurst)
                     {
                         if (LastBackoffSingle.HasValue &&
@@ -126,8 +122,6 @@ namespace AFKLocker.Tests
                         LastBackoffSingle = Clock.Now;
                         BackoffSingles++;
                     }
-                    // An out-of-burst burst start from a relight spends the budget:
-                    // MaxBursts + 1 of them inside one BurstWindow is impossible.
                     if (action == BlankAction.TurnOff && !inBurst)
                     {
                         ReliteStarts.Add(Clock.Now);
@@ -205,7 +199,6 @@ namespace AFKLocker.Tests
             }
             else if (roll < 90 && r.Mode == AfkMode.Protected)
             {
-                // The button is only reachable on a signed-in desktop; a rare event.
                 if (!r.SimLocked && rnd.Next(4) == 0)
                 {
                     r.ReturnCalled = true;
@@ -221,10 +214,10 @@ namespace AFKLocker.Tests
         private static TimeSpan NextGap(Random rnd)
         {
             int kind = rnd.Next(100);
-            if (kind < 55) return TimeSpan.FromSeconds(1);                       // the tick cadence
+            if (kind < 55) return TimeSpan.FromSeconds(1);
             if (kind < 85) return TimeSpan.FromMilliseconds(rnd.Next(1, 3000));
             if (kind < 97) return TimeSpan.FromSeconds(rnd.Next(1, 600));
-            return TimeSpan.FromMinutes(rnd.Next(1, 180));                       // long quiet spells and jumps
+            return TimeSpan.FromMinutes(rnd.Next(1, 180));
         }
 
         private static Run Simulate(int seed, AfkMode mode)
@@ -237,7 +230,6 @@ namespace AFKLocker.Tests
                 Step(run);
             }
 
-            // The end state, checked once more: a stopped policy stays dead.
             if (run.Policy.Stopped)
             {
                 run.Do("topology", delegate { return run.Policy.HandleTopologyChange(); }, true);
@@ -272,7 +264,6 @@ namespace AFKLocker.Tests
         [Test("random 24-hour event sequences, seeds 1..50, standard mode: every policy invariant holds")]
         private static void RandomStandard()
         {
-            // Standard runs stop early, too early to see HoldPower; protected covers it.
             SimulateAll(AfkMode.Standard, BlankAction.Stop, BlankAction.ReleasePower, BlankAction.TurnOff,
                 BlankAction.TurnOffOnce);
         }
@@ -326,7 +317,6 @@ namespace AFKLocker.Tests
                     for (int s = 0; s < StormSeconds; s++)
                     {
                         clock.Now += TimeSpan.FromSeconds(1);
-                        // The monitor relights every second, reported by an event, a tick or both.
                         BlankAction a = rnd.Next(2) == 0
                             ? policy.HandleDisplayState(DisplayState.On, true)
                             : policy.HandleTick(true);
@@ -340,8 +330,6 @@ namespace AFKLocker.Tests
                         }
                     }
 
-                    // At most MaxBursts bursts (the first from Begin), each of BurstDuration
-                    // answering every call, then one request per BackoffInterval.
                     int perBurstCalls = (int)DisplayBlankPolicy.BurstDuration.TotalSeconds * 2 + 2;
                     int bound = (DisplayBlankPolicy.MaxBursts + 1) * perBurstCalls
                         + StormSeconds / (int)DisplayBlankPolicy.BackoffInterval.TotalSeconds + 2;

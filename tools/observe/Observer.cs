@@ -1,7 +1,4 @@
-// Display diagnostic: watches what Windows reports and writes it to one log file.
-// Not part of the installed product. It never locks, never changes a display or
-// a setting. Compiled by Observe-Displays.ps1 together with src/AFKLocker.Core,
-// with the C# 5 compiler of the .NET Framework.
+// Compiled by Observe-Displays.ps1 with the C# 5 compiler of the .NET Framework: no newer syntax.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -32,7 +29,6 @@ namespace AFKLocker.Observe
         public string Locked;
         public int Monitors;
         public string Input;
-        // For the summary only; not written to the file.
         public bool Lit;
         public bool Topology;
         public bool MonitorsChanged;
@@ -142,9 +138,7 @@ namespace AFKLocker.Observe
             return source == 2 ? "UPS" : "unknown";
         }
 
-        // Windows sends the current value of each setting when it is registered:
-        // the first one is the starting point, not something that happened.
-        // Display state arrives under two GUIDs, so repeats are dropped.
+        // The first value of each setting is the starting point, not something that happened.
 
         public void Display(DisplayState state, Sample now)
         {
@@ -155,7 +149,6 @@ namespace AFKLocker.Observe
                 (before == null ? " (at start)" : ""), now);
             row.Lit = before == DisplayState.Off;
             Add(row);
-            // Step 3 is the whole cycle: it was seen going dark, then lighting.
             if (row.Lit && now.Locked == true) _done[2] = true;
         }
 
@@ -215,7 +208,6 @@ namespace AFKLocker.Observe
             {
                 if (_lockedSince == null) _lockedSince = now.Utc;
                 string input = InputBucket(now.IdleSeconds);
-                // The first seconds still carry the Win+L keys themselves.
                 if (_done[0] && input == FreshInput && (now.Utc - _lockedSince.Value).TotalSeconds >= 5)
                     _done[1] = true;
                 if (input == ">60") _done[0] = true;
@@ -257,7 +249,6 @@ namespace AFKLocker.Observe
                 }
                 else if (row.Locked == "unknown") LitLockUnknown.Add(row.Count, row.Utc);
             }
-            // A storm of device notifications in one second is one change.
             if (row.Topology)
             {
                 Topology.Add(1, row.Utc);
@@ -366,7 +357,6 @@ namespace AFKLocker.Observe
         {
             if (Full) return;
             byte[] bytes = Encoding.ASCII.GetBytes(line + "\r\n");
-            // Room is always kept for the line that says the log is full.
             if (_stream.Length + bytes.Length + FullLine.Length + 2 > _maxBytes)
             {
                 Full = true;
@@ -507,8 +497,7 @@ namespace AFKLocker.Observe
             };
         }
 
-        // An exception must not leave a window procedure: Windows Forms would
-        // show a dialog. It ends the loop instead.
+        // An exception must not leave a window procedure: Windows Forms would show a dialog.
         private void Safely(Action<Sample> action)
         {
             try

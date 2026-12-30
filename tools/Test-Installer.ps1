@@ -27,7 +27,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ------------------------------------------------------------------ guards ----
 # Nothing above or between these two may change the machine.
 if ($env:GITHUB_ACTIONS -ne 'true' -and -not $DisposableMachine) {
     [Console]::Error.WriteLine('Refused: this installs and uninstalls AFKLocker. Use -DisposableMachine only on a throwaway machine.')
@@ -48,7 +47,6 @@ if (@($uninstallKeys + $data | Where-Object { Test-Path -LiteralPath $_ }).Count
 $Setup = (Resolve-Path -LiteralPath $Setup).Path
 if ($PreviousSetup) { $PreviousSetup = (Resolve-Path -LiteralPath $PreviousSetup).Path }
 
-# ----------------------------------------------------------------- helpers ----
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
 $menu = 'HKCU:\Software\Classes\lnkfile\shell\AFKLockerSetup'
@@ -72,7 +70,6 @@ function Test-SwitchedOn {
     (Get-Process AFKLockerWatcher -ErrorAction SilentlyContinue)
 }
 
-# Installs silently, checks the result and returns the program folder.
 function Install-AndCheck([string]$installer) {
     $process = Start-Process $installer -ArgumentList ($silent + '/SP-' + '/CURRENTUSER') -Wait -PassThru
     Confirm-That ($process.ExitCode -eq 0) "$installer exit code $($process.ExitCode)"
@@ -91,7 +88,6 @@ function Install-AndCheck([string]$installer) {
     }
     Confirm-That (-not (Test-Path "$desktop\AFKLocker Display Off.lnk")) 'optional shortcut stays off'
     Confirm-That (Test-Path "$menu\command") 'right-click menu entry'
-    # The installer starts the helper, which leaves at once when the settings need none.
     Wait-Process -Name AFKLockerWatcher -Timeout 30 -ErrorAction SilentlyContinue
     Confirm-That (-not (Test-SwitchedOn)) 'installing switched on no helper or startup entry'
     $app
@@ -122,7 +118,6 @@ function Write-Backup([string]$name, [string]$entry) {
         "version=1`ncreated-utc=2026-01-01T00:00:00Z`nscheme=$scheme`n$entry`n")
 }
 
-# ------------------------------------------------------------------- cycle ----
 $scheme = [regex]::Match((powercfg /getactivescheme), '[0-9a-fA-F-]{36}').Value
 Confirm-That $scheme 'active power plan'
 
@@ -130,7 +125,6 @@ $first = if ($PreviousSetup) { $PreviousSetup } else { $Setup }
 $app = Install-AndCheck $first
 $firstHashes = Get-Hashes $app $binaries
 
-# Data as 0.7.0 writes it.
 New-Item -ItemType Directory -Force $data | Out-Null
 [IO.File]::WriteAllText($settingsFile,
     "version=2`nlock-mode=manual`nhotkey-enabled=false`nhotkey=3:76`ntray-icon-enabled=false`n")
@@ -163,8 +157,6 @@ if ($PreviousSetup) {
 Confirm-That ((Get-Hashes $app $binaries) -eq $newHashes) 'the new binaries are installed'
 
 Write-Host 'Uninstall'
-# Leave what a real installation can leave: both startup entries and an
-# interrupted AFK session with the lid still set to "Do nothing".
 New-Item $runOnce -ErrorAction SilentlyContinue | Out-Null
 Set-ItemProperty $run -Name 'AFKLocker Watcher' -Value "`"$app\AFKLockerWatcher.exe`""
 Set-ItemProperty $runOnce -Name 'AFKLocker recovery' -Value "`"$app\AFKLocker.exe`" --recover"
@@ -184,7 +176,6 @@ foreach ($gone in @($app, $group, "$desktop\AFKLocker.lnk", $menu) + $uninstallK
 Confirm-That (-not (Test-SwitchedOn)) 'no helper or startup entry is left'
 Confirm-That ((Get-AcValue SUB_SLEEP STANDBYIDLE) -eq 1800) 'power backup restored'
 Confirm-That ((Get-AcValue SUB_BUTTONS LIDACTION) -eq 1) 'interrupted session recovered'
-# Documented leftovers: the settings, and the empty lock file of AFK sessions.
 $left = @(Get-ChildItem $data -Force | ForEach-Object Name | Where-Object { $_ -notin 'settings.txt', 'power-session.txt.lock' })
 Confirm-That (-not $left) "unexpected user data left: $($left -join ', ')"
 Confirm-That ((Get-Hashes $data 'settings.txt') -eq $settingsHash) 'settings kept'

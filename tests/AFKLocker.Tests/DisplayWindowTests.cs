@@ -149,8 +149,6 @@ namespace AFKLocker.Tests
             {
                 Post(window, WM_DISPLAYCHANGE, 0);
                 Post(window, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED);
-                // Windows refuses to post WM_DEVICECHANGE codes that carry a pointer
-                // (ERROR_MESSAGE_SYNC_ONLY, 1159), so this one is sent.
                 SendMessage(window.Handle, WM_DEVICECHANGE, (IntPtr)DBT_DEVICEARRIVAL, IntPtr.Zero);
                 Post(window, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
                 Post(window, WM_POWERBROADCAST, PBT_APMSUSPEND);
@@ -209,9 +207,9 @@ namespace AFKLocker.Tests
                     SendSetting(window, display, 4, 0);
                     SendSetting(window, display, 4, 1);
                     SendSetting(window, display, 4, 2);
-                    SendSetting(window, display, 4, 3);    // not a display state
+                    SendSetting(window, display, 4, 3);
                     SendSetting(window, display, 4, -1);
-                    SendSetting(window, display, 2, 1);    // data too short to hold a value
+                    SendSetting(window, display, 2, 1);
                     SendSetting(window, display, 0, 1);
                     Assert.Equal("display:Off,display:On,display:Dimmed", Joined(sink), "display state");
                 }
@@ -220,8 +218,8 @@ namespace AFKLocker.Tests
                 Guid lid = DisplayNotificationWindow.GuidLidSwitchStateChange;
                 SendSetting(window, lid, 4, 0);
                 SendSetting(window, lid, 4, 1);
-                SendSetting(window, lid, 4, 2);            // not a lid state
-                SendSetting(window, lid, 3, 1);            // short
+                SendSetting(window, lid, 4, 2);
+                SendSetting(window, lid, 3, 1);
                 Assert.Equal("lid:Closed,lid:Opened", Joined(sink), "lid");
 
                 sink.Calls.Clear();
@@ -229,22 +227,21 @@ namespace AFKLocker.Tests
                 SendSetting(window, source, 4, 0);
                 SendSetting(window, source, 4, 1);
                 SendSetting(window, source, 4, 2);
-                SendSetting(window, source, 1, 1);         // short
+                SendSetting(window, source, 1, 1);
                 Assert.Equal("source:0,source:1,source:2", Joined(sink), "power source");
 
                 sink.Calls.Clear();
                 Guid battery = DisplayNotificationWindow.GuidBatteryPercentageRemaining;
                 SendSetting(window, battery, 4, 100);
                 SendSetting(window, battery, 4, 0);
-                SendSetting(window, battery, 3, 50);       // short
+                SendSetting(window, battery, 3, 50);
                 Assert.Equal("battery:100,battery:0", Joined(sink), "battery percent");
 
                 sink.Calls.Clear();
-                SendSetting(window, Guid.NewGuid(), 4, 1);  // a setting nobody asked for
+                SendSetting(window, Guid.NewGuid(), 4, 1);
                 SendMessage(window.Handle, WM_POWERBROADCAST, (IntPtr)PBT_POWERSETTINGCHANGE, IntPtr.Zero);
                 Assert.Equal(string.Empty, Joined(sink), "unknown setting and null pointer are ignored");
 
-                // A longer payload than needed is still read from the same offset.
                 SendSetting(window, battery, 8, 42);
                 Assert.Equal("battery:42", Joined(sink), "extra data is harmless");
             }
@@ -264,7 +261,6 @@ namespace AFKLocker.Tests
                 bool ok = window.Start();
                 bool arrived = UiPump.Until(delegate { return sink.Count("display:") > 0; }, 3000);
                 Assert.True(arrived, "an initial display-state notification within 3 s; got: " + Joined(sink));
-                // Informational only: a desktop has no lid, so none is required.
                 Console.WriteLine("        [info] Start() returned {0}; lid registration accepted: {1}; lid notification arrived: {2}",
                     ok, window.LidRegistered, sink.Count("lid:") > 0);
             }

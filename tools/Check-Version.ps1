@@ -55,20 +55,13 @@ function Read-Single {
 
 Write-Host "AFKLocker version check"
 
-# AssemblyVersion and AssemblyFileVersion are four-part; the informational one
-# is the three-part number a person would say out loud.
 $informational = Read-Single 'src/AssemblyVersion.cs' 'AssemblyInformationalVersion\("([0-9]+\.[0-9]+\.[0-9]+)"\)' 'assembly'
 
-# Read separately rather than with one Assembly(File)?Version pattern. Sharing a
-# regex meant either attribute could be deleted and the check would still pass on
-# the other - and a missing one does not vanish, it defaults, which is drift with
-# no error message.
+# Read separately: with one shared pattern, either attribute could be deleted and still pass.
 $assembly      = Read-Single 'src/AssemblyVersion.cs' 'AssemblyVersion\("([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+"\)' 'AssemblyVersion'
 $fileVersion   = Read-Single 'src/AssemblyVersion.cs' 'AssemblyFileVersion\("([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+"\)' 'AssemblyFileVersion'
 $installer     = Read-Single 'installer/AFKLocker.iss' '#define\s+AppVersion\s+"([0-9]+\.[0-9]+\.[0-9]+)"' 'installer'
 
-# The newest numbered section in the changelog. A plain [Unreleased] heading is
-# skipped: work in progress is allowed to sit above it. Only -Tag needs a date.
 $changelogPath = Join-Path $root 'CHANGELOG.md'
 $changelog = (Select-String -Path $changelogPath -Pattern '^##\s+\[([0-9]+\.[0-9]+\.[0-9]+)\]' |
               ForEach-Object { $_.Matches[0].Groups[1].Value } |

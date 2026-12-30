@@ -159,7 +159,6 @@ namespace AFKLocker.Setup
             }
             catch (Exception)
             {
-                // Still pending: say so below rather than configure over it.
             }
             return _afk.HasPendingRestore;
         }
@@ -204,8 +203,6 @@ namespace AFKLocker.Setup
             }
             catch (Exception)
             {
-                // Never stop the window opening over this: the status it shows
-                // will report the inconsistency anyway.
             }
         }
 
@@ -228,12 +225,8 @@ namespace AFKLocker.Setup
             }
             catch (Exception)
             {
-                // Cosmetic only - never stop the window opening over an icon.
             }
 
-            // Notes and panels are sized to a COLUMN, not to the window. Sizing
-            // them to the window is what made every block full-width and forced
-            // the vertical stack in the first place.
             int width = ColumnWidth;
 
             var title = new Label
@@ -257,8 +250,6 @@ namespace AFKLocker.Setup
             _planLabel.ForeColor = Color.FromArgb(94, 94, 94);
             _planLabel.AutoSize = true;
 
-            // Left-anchored, not stretched to the window: these live in the left
-            // column and must not grow across the gutter into the right one.
             _checksPanel.Width = width;
             _checksPanel.Height = 200;
             _checksPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
@@ -268,8 +259,6 @@ namespace AFKLocker.Setup
             _separator.Width = width;
             _separator.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
-            // Capped to the column: without a width limit this label grew straight
-            // across the gutter and covered the controls in the other column.
             _summaryLabel.AutoSize = true;
             _summaryLabel.MaximumSize = new Size(width, 0);
 
@@ -297,8 +286,6 @@ namespace AFKLocker.Setup
                 "Locks Windows whenever the lid closes. A small helper runs while you are signed in, "
                 + "and the power settings on the right stay applied. Opening the lid never unlocks anything.");
 
-            // AutoSize with a width cap, like the other notes. A fixed height
-            // silently clipped the longer status messages mid-sentence.
             _watcherStatus.AutoSize = true;
             _watcherStatus.MaximumSize = new Size(width - 20, 0);
             _watcherStatus.ForeColor = Color.FromArgb(94, 94, 94);
@@ -404,7 +391,6 @@ namespace AFKLocker.Setup
 
             Controls.AddRange(new Control[]
             {
-                // In reading order, which is also the order Tab follows.
                 title, subtitle,
                 _lockHeader, _manualRadio, _manualNote, _automaticRadio, _automaticNote, _watcherStatus,
                 _hotkeyHeader, _hotkeyCheck, _hotkeyBox, _hotkeyClear, _hotkeyNote, _hotkeyStatus,
@@ -448,8 +434,7 @@ namespace AFKLocker.Setup
             const int MaxChecksHeight = 360;
             const int SectionGap = 26;
 
-            // Positions are relative to the scroll position, so laying out while
-            // scrolled would push everything down by that much.
+            // Positions are relative to the scroll position.
             Point scrolled = AutoScrollPosition;
             AutoScrollPosition = Point.Empty;
 
@@ -458,7 +443,6 @@ namespace AFKLocker.Setup
             int top = 92;
             bool automatic = _automaticLayout;
 
-            // --- left column: how you lock ------------------------------------
             int y = top;
 
             _lockHeader.Location = new Point(left, y);
@@ -507,7 +491,6 @@ namespace AFKLocker.Setup
             _trayStatus.Location = new Point(left + 20, y);
             y = _trayStatus.Bottom + SectionGap;
 
-            // Here because the power checks make the right column the longer one.
             _lightingHeader.Location = new Point(left, y);
             y = _lightingHeader.Bottom + 10;
 
@@ -520,7 +503,6 @@ namespace AFKLocker.Setup
             _lightingStatus.Location = new Point(left + 20, y);
             int leftBottom = _lightingStatus.Bottom;
 
-            // --- right column: while you are away -----------------------------
             y = top;
 
             _afkHeader.Location = new Point(right, y);
@@ -578,9 +560,6 @@ namespace AFKLocker.Setup
             }
             int rightBottom = y;
 
-            // --- buttons, under whichever column ran longer -------------------
-            // A button that can do nothing in this state is hidden, not greyed
-            // out with a label explaining why.
             int buttonRow = Math.Max(leftBottom, rightBottom) + 28;
             _applyButton.Visible = automatic;
             _restoreButton.Visible = _hasBackup;
@@ -597,17 +576,12 @@ namespace AFKLocker.Setup
                 x = button.Right + 8;
             }
 
-            // The height only, frame included, and never more than the screen has;
-            // then up, if growing pushed the bottom off the screen. Setting the
-            // client width here would shrink the window while a scrollbar shows.
+            // Height only: setting the client width here shrinks the window while a scrollbar shows.
             Rectangle area = WorkingAreaHook != null ? WorkingAreaHook() : Screen.FromControl(this).WorkingArea;
             int desired = buttonRow + _applyButton.Height + 20;
             Height = Math.Min(SizeFromClientSize(new Size(0, desired)).Height, area.Height);
             Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
 
-            // Right-aligned, but never on top of Diagnostics. The old code
-            // trusted ClientSize.Width, which shrinks when a scrollbar appears -
-            // and that is exactly when the two collided.
             int closeX = ClientSize.Width - EdgeMargin - _closeButton.Width;
             int earliestCloseX = _diagnosticsButton.Right + 16;
             _closeButton.Location = new Point(Math.Max(closeX, earliestCloseX), buttonRow);
@@ -617,8 +591,6 @@ namespace AFKLocker.Setup
 
         private void Refresh(bool showErrors)
         {
-            // Outside the power read below: a plan that cannot be read must not
-            // also hide the way back to saved values.
             try
             {
                 _hasBackup = _backups.ListSchemes().Any();
@@ -637,9 +609,6 @@ namespace AFKLocker.Setup
                 _planLabel.Text = "Power plan: " + (snapshot.SchemeName ?? snapshot.Scheme.ToString("D"));
                 _checksHeight = RenderChecks(_report);
 
-                // Follows the machine whenever that changes, and otherwise keeps a
-                // tick that is not applied yet. Not during AFK: the session holds
-                // the battery lid setting only until it ends.
                 bool batteryApplied = ConfigurationPlanner.KeepsRunningOnBattery(snapshot);
                 if (!afkActive && batteryApplied != _batteryApplied)
                 {
@@ -717,9 +686,7 @@ namespace AFKLocker.Setup
                     Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
                 };
 
-                // Add first: a control only inherits the form's font once it has
-                // a parent, and measuring with the default font underestimates
-                // the height, which clipped the last line of longer details.
+                // Add first: a control inherits the form's font, and so its size, only once it has a parent.
                 _checksPanel.Controls.Add(row);
                 row.Location = new Point(0, y);
                 row.Height = row.MeasureHeight(width);
@@ -729,7 +696,6 @@ namespace AFKLocker.Setup
             return y;
         }
 
-        // ------------------------------------------------------------ lock mode ---
 
         /// <summary>
         /// Shown in place of the mode and hotkey status in the elevated window.
@@ -755,13 +721,6 @@ namespace AFKLocker.Setup
             _automaticRadio.Enabled = status.WatcherInstalled && !_elevated;
             _watcherStatus.Text = _elevated ? ElevatedNote : DescribeWatcher(status);
 
-            // Red whenever automatic mode is on but will not actually lock:
-            // the watcher is not ready, the configuration disagrees with
-            // reality, or the machine reports no lid at all.
-            // Not gated on HelperRequired: "nothing needs a helper, but a
-            // sign-in entry is still there" is exactly a state worth colouring.
-            // Never in the elevated window: it does not reconcile, so what it
-            // would be colouring is its own refusal to touch anything.
             bool wontWork = !_elevated
                 && (!status.IsConsistent
                     || (status.HelperRequired
@@ -790,8 +749,6 @@ namespace AFKLocker.Setup
             _signalCheck.Checked = settings.AfkSwitchSignal;
             _loading = false;
 
-            // None needs the helper, only the settings file. The elevated
-            // window leaves it alone, like the other background options.
             _protectedCheck.Enabled = !_elevated;
             _guardCheck.Enabled = !_elevated && _protectedCheck.Checked;
             _signalCheck.Enabled = !_elevated;
@@ -876,9 +833,6 @@ namespace AFKLocker.Setup
             }
             else
             {
-                // Saying "on" while the helper that answers the key is not
-                // running would be the same lie the readiness handshake exists
-                // to prevent.
                 _hotkeyStatus.Text = "On, but the helper is not ready, so the key will not work yet.";
                 broken = true;
             }
@@ -895,13 +849,9 @@ namespace AFKLocker.Setup
 
             if (!status.HelperRequired)
             {
-                // Nothing needs a helper and none is registered: nothing worth a line.
                 if (status.IsConsistent)
                     return string.Empty;
 
-                // Returning the happy sentence unconditionally hid the one thing
-                // worth saying here: that something is still set to start at
-                // sign-in for features that are now off.
                 return status.Inconsistency;
             }
 
@@ -909,14 +859,9 @@ namespace AFKLocker.Setup
             text.Append(DescribeWatcherState(status.WatcherState));
             text.Append(" It is needed for " + status.HelperPurpose + ".");
 
-            // A mismatch between what was configured and what is true gets said
-            // plainly, rather than showing a healthy-looking line over a broken
-            // setup.
             if (!status.IsConsistent)
                 text.Append("\r\n" + status.Inconsistency);
 
-            // "The watcher is running" is not the same as "closing the lid will
-            // lock". Anything that stands between the two gets said here.
             if (_report != null)
             {
                 string advice = AutoLockAdvisor.Describe(
@@ -948,7 +893,6 @@ namespace AFKLocker.Setup
             }
         }
 
-        // ------------------------------------------------------------ hotkey ---
 
         private void OnHotkeyEnabledChanged(object sender, EventArgs e)
         {
@@ -960,8 +904,6 @@ namespace AFKLocker.Setup
                 return;
             }
 
-            // Ticking the box with nothing bound is not an error, it is the
-            // normal order of doing this. Wait for a key rather than refusing.
             if (_hotkeyBox.Binding.IsEmpty)
             {
                 _hotkeyStatus.Text = "Click the box and press the keys you want to use.";
@@ -992,9 +934,6 @@ namespace AFKLocker.Setup
                 return;
             }
 
-            // Ask Windows before saving anything. A conflict found here is one
-            // sentence; the same conflict found later is a helper that will not
-            // start and a user with no idea why.
             HotkeyRegistrationResult probe = HotkeyProbe.TestAvailability(binding);
             if (!probe.Success)
             {
@@ -1132,7 +1071,6 @@ namespace AFKLocker.Setup
         {
             if (_updatingMode) return;
 
-            // Only react to the radio that just became checked.
             var radio = sender as RadioButton;
             if (radio == null || !radio.Checked) return;
 
@@ -1184,7 +1122,6 @@ namespace AFKLocker.Setup
                 AutoLockResult result = _autoLock.Disable();
                 if (!result.Success)
                 {
-                    // A rolled back or unsaved change leaves Automatic on.
                     bool stillOn = result.Failure == AutoLockFailure.SettingsWriteFailed
                         || _autoLock.GetStatus().Mode == LockMode.Automatic;
                     ShowMessage(DescribeFailure(stillOn
@@ -1235,12 +1172,6 @@ namespace AFKLocker.Setup
 
             if (result.RolledBack && result.IsClean)
             {
-                // Deliberately does not say what "the way it was" is. A rollback
-                // used to be able to end only in "manual and nothing running",
-                // so the message said so; now that turning one feature on can
-                // fail while another stays on, a rollback often ends with a
-                // helper legitimately still running. Naming a state here would
-                // be telling the user the opposite of their machine.
                 text.AppendLine();
                 text.AppendLine("Everything was put back the way it was - nothing on this machine "
                                 + "was left half-changed.");
@@ -1257,7 +1188,6 @@ namespace AFKLocker.Setup
             return text.ToString();
         }
 
-        // -------------------------------------------------------- power settings ---
 
         private void UpdateButtons()
         {
@@ -1294,16 +1224,13 @@ namespace AFKLocker.Setup
             }
             catch (Exception)
             {
-                // A damaged backup file. Applying reads it again and names it.
             }
             return ConfigurationPlanner.Create(_report.Snapshot, _batteryCheck.Checked, backup);
         }
 
         private void OnApplyClicked(object sender, EventArgs e)
         {
-            // Read again: the active power plan or its values may have changed
-            // since the window opened, and applying an old reading would switch
-            // Windows back to the old plan.
+            // Read again: an old reading would switch Windows back to the old plan.
             Refresh(showErrors: true);
             if (_report == null || AfkHoldsTheLid()) return;
 
@@ -1496,11 +1423,9 @@ namespace AFKLocker.Setup
                     MessageBoxIcon.Warning);
             }
 
-            // A self-test can start and stop the watcher, so re-read the state.
             Refresh(showErrors: false);
         }
 
-        // ---------------------------------------------------- keyboard lighting ---
 
         private void RefreshKeyboardLighting()
         {
@@ -1519,8 +1444,6 @@ namespace AFKLocker.Setup
             _lightingCheck.Checked = installed;
             _loading = false;
 
-            // Switching off stays possible even when the hardware is no longer
-            // detected - otherwise the helper could never be removed from here.
             _lightingCheck.Enabled = !_elevated && (installed || supported);
 
             bool broken = false;
@@ -1595,16 +1518,13 @@ namespace AFKLocker.Setup
             string sid;
             using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
             {
-                // The account that asked, passed explicitly: the one approving the
-                // prompt may be a different administrator.
+                // The account that asked: whoever approves the prompt may be another administrator.
                 sid = identity.User.Value;
             }
 
             if (RunLightingHelper("--enable-keyboard-lighting " + sid) == 0)
             {
-                // From this unelevated process on purpose: a standard user starting
-                // the elevated tasks is what every AFK session does, so that is
-                // what has to be proven. The lighting goes off and comes back once.
+                // From this unelevated process on purpose: AFK sessions start these tasks as a standard user.
                 Cursor = Cursors.WaitCursor;
                 try
                 {

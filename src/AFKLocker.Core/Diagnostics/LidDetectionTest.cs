@@ -69,8 +69,6 @@ namespace AFKLocker.Core.Diagnostics
 
         private void OnLidStateChanged(object sender, LidStateEventArgs e)
         {
-            // Windows reports the current position as soon as we register, and may
-            // repeat it. Only a change from the last reading is a movement.
             LidState? previous = _position;
             _position = e.State;
             if (previous == null || previous == e.State) return;

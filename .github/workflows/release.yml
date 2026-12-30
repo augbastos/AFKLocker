@@ -9,7 +9,6 @@ on:
         description: 'Tag to build and publish (e.g. v0.1.0)'
         required: true
 
-# Read-only by default; the job below asks for exactly what it needs.
 permissions:
   contents: read
 
@@ -18,27 +17,21 @@ jobs:
     name: Build, sign and package
     runs-on: windows-latest
     permissions:
-      contents: write      # creating the release and uploading its assets
-      id-token: write      # provenance attestation signing
-      attestations: write  # recording the attestation
+      contents: write
+      id-token: write
+      attestations: write
 
     steps:
-      # Pinned to immutable commit SHAs: a tag can be repointed at other code.
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
           persist-credentials: false
 
-      # Before anything is built. A tag that disagrees with the version inside
-      # the binaries is the one drift that actually reaches other people, and it
-      # is cheaper to refuse here than to unpublish a release.
       - name: Check the tag matches the version
         shell: pwsh
         run: ./tools/Check-Version.ps1 -Tag "${{ github.event.inputs.tag || github.ref_name }}"
 
-      # Decided in one place so later steps can branch on it without touching
-      # the secrets themselves.
       - name: Determine whether signing is configured
         id: signing
         shell: pwsh
@@ -49,16 +42,11 @@ jobs:
           "enabled=$($configured.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append
           Write-Host ("Code signing: {0}" -f ($configured ? "enabled" : "not configured - publishing unsigned"))
 
-      # Unsigned path. No signing secrets are referenced, so they are not
-      # present in this step's environment at all.
       - name: Build, test and package (unsigned)
         if: steps.signing.outputs.enabled != 'true'
         shell: pwsh
         run: ./tools/Build.ps1 -Test -Installer -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 
-      # Signed path. The secrets are scoped to this single step, and
-      # -RequireSigning turns any signing problem into a failed release rather
-      # than a silently unsigned one.
       - name: Build, test and package (signed)
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
@@ -98,9 +86,6 @@ jobs:
           if (-not $notes) { throw "CHANGELOG.md has no section for $version" }
           Set-Content "$env:RUNNER_TEMP/release-notes.md" $notes -Encoding utf8
 
-      # Lets anyone verify these exact files were produced by this workflow,
-      # from this repository, at this commit - independently of whether an
-      # Authenticode certificate is configured.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be  # v2
         with:
@@ -121,7 +106,6 @@ jobs:
             dist/AFKLocker-*-portable.zip
             dist/SHA256SUMS.txt
 
-      # For the maintainer to submit to winget by hand; nothing is sent from here.
       - name: Write winget manifests
         shell: pwsh
         run: ./tools/New-WingetManifest.ps1 -Setup (Resolve-Path dist/AFKLocker-*-setup.exe)

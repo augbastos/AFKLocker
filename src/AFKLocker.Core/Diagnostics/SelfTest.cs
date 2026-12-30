@@ -56,8 +56,6 @@ namespace AFKLocker.Core.Diagnostics
     /// </summary>
     public sealed class SelfTest
     {
-        // Power scheme GUIDs Microsoft ships. Anything else is reported as
-        // "custom" without its name, which a user may well have personalised.
         private static readonly Guid BalancedScheme = new Guid("381b4222-f694-41f0-9685-ff5bb260df2e");
         private static readonly Guid HighPerformanceScheme = new Guid("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
         private static readonly Guid PowerSaverScheme = new Guid("a1841308-3541-4fab-bc81-f71556f20b4a");
@@ -126,7 +124,6 @@ namespace AFKLocker.Core.Diagnostics
             }
         }
 
-        // ------------------------------------------------------- environment ---
 
         private void CheckEnvironment(DiagnosticReport report, SelfTestOptions options)
         {
@@ -181,7 +178,6 @@ namespace AFKLocker.Core.Diagnostics
             return "other";
         }
 
-        // ------------------------------------------------------------- power ---
 
         private PowerSnapshot CheckPower(DiagnosticReport report)
         {
@@ -267,8 +263,7 @@ namespace AFKLocker.Core.Diagnostics
             if (scheme == BalancedScheme) return "Balanced";
             if (scheme == HighPerformanceScheme) return "High performance";
             if (scheme == PowerSaverScheme) return "Power saver";
-            // A custom plan's name is the user's own words - report only that it
-            // is custom.
+            // A custom plan's name is the user's own words: report only that it is custom.
             return "custom";
         }
 
@@ -298,7 +293,6 @@ namespace AFKLocker.Core.Diagnostics
             return text;
         }
 
-        // -------------------------------------------------------- afklocker ---
 
         /// <returns>What was found, or null when the settings could not be read.</returns>
         private AutoLockStatus CheckAfkLocker(DiagnosticReport report, PowerSnapshot snapshot)
@@ -348,10 +342,6 @@ namespace AFKLocker.Core.Diagnostics
 
             WatcherState state = SafeWatcherState();
 
-            // The old check was "does this string contain AFKLockerWatcher.exe",
-            // which happily accepted an entry left behind by an older install in
-            // a folder that no longer exists. It looked healthy and started
-            // nothing.
             AutostartInspection autostart = AutostartInspector.Inspect(_autostart, _watcherPath);
 
             var status = new AutoLockStatus
@@ -419,8 +409,6 @@ namespace AFKLocker.Core.Diagnostics
             }
         }
 
-        // Whether a helper should be running follows from the features switched
-        // on, not from the lock mode: a tray or hotkey helper is Manual mode.
         private static CheckOutcome WatcherOutcome(bool helperRequired, WatcherState state)
         {
             if (!helperRequired)
@@ -445,8 +433,6 @@ namespace AFKLocker.Core.Diagnostics
         {
             if (state == AutostartState.ReadFailed) return CheckOutcome.Warning;
 
-            // Whether an entry should exist follows from the features switched
-            // on, not from the lock mode: a hotkey-only helper needs one too.
             if (settings.RequiredFeatures != HelperFeatures.None)
                 return state == AutostartState.Correct ? CheckOutcome.Pass : CheckOutcome.Fail;
 
@@ -461,9 +447,7 @@ namespace AFKLocker.Core.Diagnostics
                     return "PASS - points to current AFKLocker helper";
 
                 case AutostartState.WrongTarget:
-                    // The path is redacted like every other path in the bundle,
-                    // so a tester can send this without sending their folder
-                    // layout with it.
+                    // Redacted: testers send this report to other people.
                     return "FAIL - entry points to a different location ("
                         + _redactor.RedactPath(autostart.ExecutablePath) + ")";
 
@@ -478,7 +462,6 @@ namespace AFKLocker.Core.Diagnostics
             }
         }
 
-        // ------------------------------------------------------------ hotkey ---
 
         /// <summary>
         /// Reports the hotkey as configured, and whether Windows would accept it.
@@ -515,11 +498,7 @@ namespace AFKLocker.Core.Diagnostics
             report.Add(Section, "afk.hotkey", "Global hotkey", CheckOutcome.Pass,
                 "On - " + binding.Describe());
 
-            // Asking Windows is the only honest answer, and it costs a
-            // registration that is released in the same breath. Skipped when the
-            // helper is already holding this exact combination, because then the
-            // refusal would be our own helper and reporting a conflict would be
-            // a lie.
+            // Skipped when the helper holds this combination: the refusal would be our own.
             if (_watcher.GetState() == WatcherState.Ready)
             {
                 report.Add(Section, "afk.hotkeyReg", "Hotkey registration", CheckOutcome.Pass,
@@ -537,7 +516,6 @@ namespace AFKLocker.Core.Diagnostics
                 probe.Success ? "Pass" : probe.Failure.ToString());
         }
 
-        // ----------------------------------------------- watcher lifecycle ---
 
         /// <summary>
         /// Proves the start/ready/stop handshake on this machine, then puts the
@@ -563,7 +541,6 @@ namespace AFKLocker.Core.Diagnostics
             bool wasRunning = before != WatcherState.NotRunning;
             string purpose = status == null ? null : status.HelperPurpose;
 
-            // With nothing switched on the helper exits at once, by design.
             if (!wasRunning && status != null && !status.HelperRequired)
             {
                 report.Add(Section, "watcher.lifecycle", "Watcher start/stop test", CheckOutcome.NotApplicable,
@@ -585,9 +562,6 @@ namespace AFKLocker.Core.Diagnostics
 
                 WatcherStartResult start = _watcher.Start(_watcherPath);
 
-                // Refusing to start a helper from an elevated process is the
-                // program working, not failing. Reporting it as a defect would
-                // send whoever reads the export looking for a broken watcher.
                 bool notTested = start.Failure == WatcherStartFailure.RequiresStandardUser;
 
                 report.Add(Section, "watcher.start", "Watcher starts",

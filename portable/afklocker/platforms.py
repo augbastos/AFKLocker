@@ -17,15 +17,11 @@ PRIVACY_NOTE = "not provided by AFKLocker"
 _WORD = re.compile(r"\b(true|false|yes|no)\b", re.IGNORECASE)
 _QUOTED = re.compile(r'"([^"]*)"')
 
-# What logind may do when the lid closes; "ignore" and "lock" leave the machine running.
 _LID_KEEPS_RUNNING = ("ignore", "lock")
 
-# Discharging at or below this level, keep-awake is given back (the Windows app's fallback level).
 LOW_BATTERY_PERCENT = 10
 _SUPPLIES = "/sys/class/power_supply"
-# pmset -g batt: " -InternalBattery-0 (id=1)\t8%; discharging; 0:20 remaining present: true"
 _PMSET_LEVEL = re.compile(r"\b(\d{1,3})%;\s*([^;]+)")
-# /proc/bus/input/devices: the lowest word of a device's switch bitmap; bit 0 is SW_LID.
 _SWITCHES = re.compile(r"^B: SW=(?:[0-9a-fA-F]+ )*([0-9a-fA-F]+)\s*$", re.MULTILINE)
 
 MAC_CGSESSION = "/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession"
@@ -87,7 +83,6 @@ class _Base:
         code, out, _err = self.s.run(argv, timeout)
         return (out if code == 0 else None)
 
-    # Defaults for an operating system this package does not handle.
     def lock_methods(self):
         return []
 
@@ -112,7 +107,6 @@ class _Base:
     def verify_display_off(self):
         return None
 
-    # -- battery --------------------------------------------------------------
 
     def battery(self):
         """('present'|'none'|'unknown', percent, discharging). The last two are None unless present."""
@@ -157,7 +151,6 @@ class WindowsPointer(_Base):
         }
 
 
-# ------------------------------------------------------------------- Linux --
 
 class Linux(_Base):
     name = "linux"
@@ -181,7 +174,6 @@ class Linux(_Base):
             self.desktop = "unknown"
         self.session_type = self._session_type()
 
-    # -- session --------------------------------------------------------------
 
     def session_id(self):
         """XDG_SESSION_ID, else the user's primary session from logind (read-only)."""
@@ -237,7 +229,6 @@ class Linux(_Base):
                               "org.freedesktop.ScreenSaver", method)
         return None
 
-    # -- lock -----------------------------------------------------------------
 
     def lock_methods(self):
         if not self.graphical():
@@ -278,7 +269,6 @@ class Linux(_Base):
         sid = self._display_session()
         return bool(sid) and self._locked_hint(sid) is True
 
-    # -- keep awake -----------------------------------------------------------
 
     def _systemd(self):
         return bool(self.s.exists("/run/systemd/system") and self.s.which("systemd-inhibit"))
@@ -297,15 +287,13 @@ class Linux(_Base):
         out = self._ok(["systemd-inhibit", "--list", "--no-pager"])
         if out is None:
             return None
-        # columns: WHO UID USER PID COMM WHAT WHY MODE; ours is the row held by our child's pid
         for line in out.splitlines():
             cols = line.split()
             if len(cols) > 3 and cols[0] == "AFKLocker" and cols[3] == str(pid):
                 return True
         return False
 
-    # gnome-session decides GNOME's automatic suspend from its own inhibitors, not from logind's,
-    # so GNOME needs a second hold.
+    # GNOME's automatic suspend looks only at gnome-session's own inhibitors: it needs a second hold.
 
     def desktop_inhibit_argv(self):
         if self.desktop != "gnome" or not self.s.which("gnome-session-inhibit"):
@@ -322,7 +310,6 @@ class Linux(_Base):
             return None
         return _word(self._ok(probe + (["u", "4"] if probe[0] == "busctl" else ["4"])))
 
-    # -- display --------------------------------------------------------------
 
     def display_off_argv(self):
         if not self.graphical():
@@ -347,7 +334,6 @@ class Linux(_Base):
             return None
         return found.group(1) == "Off"
 
-    # -- battery --------------------------------------------------------------
 
     def _supply(self, folder, name):
         try:
@@ -371,7 +357,6 @@ class Linux(_Base):
         levels = [_number(self._supply(f, "capacity")) for f in batteries]
         if None in levels:
             return "unknown", None, None
-        # weigh by size when every battery gives it in the same unit
         for name in ("energy_full", "charge_full"):
             sizes = [_number(self._supply(f, name)) for f in batteries]
             if all(sizes):
@@ -383,7 +368,6 @@ class Linux(_Base):
         discharging = True if "Discharging" in statuses else (None if None in statuses else False)
         return "present", percent, discharging
 
-    # -- lid ------------------------------------------------------------------
 
     def _lid_presence(self):
         """'present' | 'absent' | 'unknown', and the method used."""
@@ -420,7 +404,7 @@ class Linux(_Base):
                        lid="unknown", keep_running_with_lid_closed=None)
         policy = self._lid_policy()
         keeps = None
-        # an empty value is unset: HandleLidSwitchExternalPower then follows HandleLidSwitch
+        # An empty value is unset: HandleLidSwitchExternalPower then follows HandleLidSwitch.
         values = [v in _LID_KEEPS_RUNNING for v in policy.values() if v]
         if values:
             keeps = True if all(values) else (False if not any(values) else None)
@@ -436,7 +420,6 @@ class Linux(_Base):
         return cap(True, bool(policy) and self.desktop != "kde", method, note, lid="present", lid_policy=policy,
                    keep_running_with_lid_closed=keeps)
 
-    # -- remote ---------------------------------------------------------------
 
     def remote(self):
         """('yes'|'no'|'unknown', method, note) for the session this program runs in."""
@@ -452,7 +435,6 @@ class Linux(_Base):
                     "shares the local session is not detected")
         return "unknown", None, "could not read the session's Remote property"
 
-    # -- doctor ---------------------------------------------------------------
 
     def doctor(self):
         methods = self.lock_methods()
@@ -482,7 +464,7 @@ class Linux(_Base):
             elif verification["available"] is True:
                 available = True
             else:
-                available = None  # a request can be sent, but nothing can confirm it
+                available = None
             lock = cap(available, verification["available"] is True,
                        ", ".join(labels) if labels else None,
                        "requested through the desktop; confirmed only by the verification below"
@@ -522,7 +504,6 @@ class Linux(_Base):
         }
 
 
-# ------------------------------------------------------------------- macOS --
 
 class Mac(_Base):
     name = "macos"
@@ -542,7 +523,7 @@ class Mac(_Base):
             return None, None
         try:
             root = plistlib.loads(out.encode("utf-8"))
-        except Exception:  # a plist that cannot be read tells us nothing
+        except Exception:
             return None, None
         if isinstance(root, list):
             root = root[0] if root else {}
@@ -551,10 +532,10 @@ class Mac(_Base):
             return None, None
         mine = [u for u in users if isinstance(u, dict) and self.s.uid is not None
                 and u.get("kCGSSessionUserIDKey") == self.s.uid]
-        if not mine:  # never answer with another user's session
+        if not mine:  # Never answer with another user's session.
             return None, None
         locked = any(u.get("CGSSessionScreenIsLocked") is True for u in mine)
-        # switched away (fast user switching): no locked flag there does not mean somebody unlocked it
+        # Switched away: no locked flag there does not mean somebody unlocked it.
         if not locked and any(u.get("kCGSSessionOnConsoleKey") is False for u in mine):
             return None, None
         return locked, "IOConsoleUsers CGSSessionScreenIsLocked"
@@ -570,7 +551,7 @@ class Mac(_Base):
             return "unknown", None, None
         lines = [line for line in out.splitlines()
                  if "InternalBattery" in line and "present: false" not in line]
-        if not lines:  # a desktop: only the power source, perhaps a UPS
+        if not lines:
             return "none", None, None
         found = [_PMSET_LEVEL.search(line) for line in lines]
         if not all(found):

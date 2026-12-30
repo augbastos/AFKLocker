@@ -4,7 +4,6 @@ import io
 import os
 import sys
 
-# Run from portable/ with "python -I -m unittest discover -s tests": the package is one folder up.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from afklocker.system import System  # noqa: E402
@@ -21,7 +20,7 @@ class Clock:
     def sleep(self, seconds):
         self.sleeps += 1
         self.now += seconds
-        if self.now > 1000.0 + 100 * 3600:  # a test that never unlocks must fail, not hang
+        if self.now > 1000.0 + 100 * 3600:
             raise AssertionError("simulated clock ran past 100 hours")
 
 
@@ -99,7 +98,7 @@ def fake_system(platform="linux", env=None, tools=(), files=None, runner=None, c
         spawn=spawn or (lambda argv: Proc(clock)), pid=pid, uid=uid, python="python3")
     system.clock = clock
     system.runner = runner
-    system.files = files  # tests may change them while a command runs
+    system.files = files
     return system
 
 

@@ -90,7 +90,6 @@ namespace AFKLocker.Tests
             }
         }
 
-        // --- seeded random days ------------------------------------------------
 
         /// <summary>
         /// A simulated PC for one random run: Windows' real lock state (locks
@@ -107,9 +106,9 @@ namespace AFKLocker.Tests
             private int _lockDue = -1;
             private uint _inputTick = 1000;
             private int _lastInput = -1000;
-            private bool _lidOpenNow;      // the physical lid
-            private LidState _reading;     // the last reading delivered
-            private bool _openedSeen;      // an opening delivered as a transition
+            private bool _lidOpenNow;
+            private LidState _reading;
+            private bool _openedSeen;
             private bool _lit = true;
             private int _darkDueSince = -1;
             private int _requests;
@@ -117,7 +116,7 @@ namespace AFKLocker.Tests
             private int _echoAt = -1;
             private bool _returning;
             private bool _finished;
-            private string _violation; // the first one; a handler must not throw inside the blanker
+            private string _violation;
 
             public int Confirmed;
             public int NeverCompleted;
@@ -144,9 +143,7 @@ namespace AFKLocker.Tests
 
             void IDisplayController.TurnOff()
             {
-                // Judged at the moment of the request.
                 Check(!_openedSeen, "asked for dark with the lid open");
-                // The one allowance: the first lock is still pending.
                 Check(_locked || (Confirmed == 0 && _second <= DisplayBlankPolicy.LockConfirmTimeout.TotalSeconds),
                     "asked for dark while unlocked");
                 _requests++;
@@ -221,7 +218,7 @@ namespace AFKLocker.Tests
                     _finished = true;
                 };
 
-                RequestLock();                      // the activating lock
+                RequestLock();
                 _echoes = Chance(3);
                 _lidOpenNow = Chance(2);
                 _reading = _lidOpenNow ? LidState.Opened : LidState.Closed;
@@ -229,13 +226,11 @@ namespace AFKLocker.Tests
                 {
                     Require(blanker.Start(), "started");
                     IDisplayEventSink windows = blanker;
-                    windows.OnLid(_reading);        // registration's sync reading
+                    windows.OnLid(_reading);
 
                     int seconds = (20 + _random.Next(5)) * 3600;
                     bool percentLow = false;
                     int quietRequests = 0;
-                    // Standard AFK ends on input or unlock, so those stay rare
-                    // enough for most runs to see a long stretch of the day.
                     int inputOneIn = _mode == AfkMode.Standard ? 60000 : 900;
 
                     for (_second = 1; _second <= seconds && !_finished; _second++)
@@ -248,25 +243,23 @@ namespace AFKLocker.Tests
                         }
                         bool unlocking = _locked && Chance(inputOneIn * 2);
                         if (unlocking) _locked = false;
-                        else if (!_locked && Chance(2000)) _locked = true; // Win+L
+                        else if (!_locked && Chance(2000)) _locked = true;
 
                         int before = _requests;
-                        blanker.TickForTest();      // reads the real lock state first
+                        blanker.TickForTest();
                         bool quiet = true;
                         if (unlocking)
                         {
-                            // Windows also announces an unlock at once. Only the slower poll is
-                            // simulated here, so nothing else happens in that second.
                             Input(windows);
                             continue;
                         }
 
                         if (Chance(inputOneIn)) { quiet = false; Input(windows); }
                         if (Chance(900)) { quiet = false; _lidOpenNow = !_lidOpenNow; Lid(windows); }
-                        if (Chance(900)) { quiet = false; Lid(windows); } // Windows repeats a reading
+                        if (Chance(900)) { quiet = false; Lid(windows); }
                         if (Chance(3000))
                         {
-                            quiet = false;          // sleep and wake; the lid may have moved
+                            quiet = false;
                             bool moved = Chance(2);
                             if (moved) _lidOpenNow = !_lidOpenNow;
                             _lit = true;
@@ -313,7 +306,6 @@ namespace AFKLocker.Tests
                     }
                     RanToTheEnd = !_finished;
 
-                    // The tick on its own never loops: the slow path plus the burst budget.
                     int bound = _second / 60 + DisplayBlankPolicy.MaxBursts * (_second / 600 + 2);
                     Require(quietRequests <= bound, "unbounded requests: " + quietRequests + " over " + bound);
                     disposing = true;
@@ -335,7 +327,6 @@ namespace AFKLocker.Tests
                 if (day.RanToTheEnd) whole++;
             }
 
-            // The invariants must not be passing over runs that never got there.
             Assert.True(confirmed > 0 && never > 0 && whole > 0,
                 mode + ": confirmed " + confirmed + ", never completed " + never + ", whole days " + whole);
             if (mode == AfkMode.Protected)
@@ -354,7 +345,6 @@ namespace AFKLocker.Tests
             RandomDays(AfkMode.Protected);
         }
 
-        // --- named sequences -----------------------------------------------------
 
         [Test("injected: a lock accepted but never completed ends standard AFK instead of darkening the desktop")]
         private static void UnconfirmedLockEndsStandardAfk()
@@ -447,14 +437,14 @@ namespace AFKLocker.Tests
                 rig.Sink.OnLid(LidState.Closed);
                 rig.Run(600);
 
-                rig.Input.Tick++;           // the remote user types the password
+                rig.Input.Tick++;
                 rig.Run(2);
                 rig.Windows.Locked = false;
                 rig.Run(2);
                 Assert.Equal(1, rig.ReturnOffered, "I'm back offered");
 
                 int asked = rig.Displays.TurnOffCount;
-                for (int i = 0; i < 20; i++) // ten minutes of remote work
+                for (int i = 0; i < 20; i++)
                 {
                     rig.Input.Tick++;
                     rig.Sink.OnDisplayState(DisplayState.On);
@@ -464,7 +454,7 @@ namespace AFKLocker.Tests
                 Assert.Equal(0, rig.Locker.LockCount, "not locked while in use");
                 Assert.Equal(asked, rig.Displays.TurnOffCount, "never darkened while unlocked");
 
-                rig.Run(2 * 60 * 60);       // the connection drops: no more input
+                rig.Run(2 * 60 * 60);
                 Assert.Equal(0, rig.Locker.LockCount, "left as the user left it");
                 rig.Sink.OnLid(LidState.Opened);
                 rig.Sink.OnLid(LidState.Closed);
@@ -497,7 +487,6 @@ namespace AFKLocker.Tests
             }
         }
 
-        // --- the summary of the absence ------------------------------------------
 
         private const int Minute = 60;
         private const int Hour = 60 * Minute;
@@ -516,7 +505,7 @@ namespace AFKLocker.Tests
                 rig.Sink.OnPowerSource(0);
                 rig.LockAndDarken();
                 rig.Run(7 * Hour);
-                rig.Sink.OnTopologyChange(); // any device change: common, and no proof of a lit screen
+                rig.Sink.OnTopologyChange();
                 rig.Run(42 * Minute);
                 rig.SignIn();
 
@@ -552,7 +541,7 @@ namespace AFKLocker.Tests
                 rig.Sink.OnPowerSource(1);
                 rig.Sink.OnPowerSource(1);
                 rig.Run(5 * Minute);
-                for (int i = 0; i < 2; i++) // asleep on battery: that time is not running time
+                for (int i = 0; i < 2; i++)
                 {
                     rig.Now = rig.Now.AddHours(1);
                     rig.Sink.OnResume();
@@ -594,7 +583,7 @@ namespace AFKLocker.Tests
 
                 rig.LockAndDarken();
                 rig.Run(Hour);
-                rig.Screens(DisplayState.On); // and it stays lit until the person comes
+                rig.Screens(DisplayState.On);
                 rig.Run(Hour);
                 rig.SignIn();
                 Summary(rig, "Away for 4 h 2 min.",
@@ -654,14 +643,14 @@ namespace AFKLocker.Tests
         [Test("injected: the summary does not call the screens off when they went dark late or never")]
         private static void SummaryLeavesOutTheUnknown()
         {
-            using (var rig = new Rig(AfkMode.Protected, true)) // never dark
+            using (var rig = new Rig(AfkMode.Protected, true))
             {
                 rig.Screens(DisplayState.On);
                 rig.Run(30);
                 rig.SignIn();
                 Summary(rig, "Away for less than a minute.", "Windows reported no sleep.");
             }
-            using (var rig = new Rig(AfkMode.Protected, true)) // dark much later than the lock
+            using (var rig = new Rig(AfkMode.Protected, true))
             {
                 rig.Screens(DisplayState.On);
                 rig.Run(Hour);

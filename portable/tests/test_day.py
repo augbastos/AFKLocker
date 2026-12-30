@@ -31,7 +31,7 @@ class EventClock(Clock):
     def sleep(self, seconds):
         self.sleeps += 1
         target = self.now + seconds
-        if seconds >= 0.5:  # shorter waits are inside the presence lock
+        if seconds >= 0.5:
             if seconds == 5:
                 self.day.hold_poll()
             while self.day.depth < 3 and self.day.next_event <= target:
@@ -52,7 +52,7 @@ class Machine:
         self.violations, self.stack, self.procs = [], [], []
         self.locked, self.lock_due, self.readable = False, None, True
         self.monitor_on = True
-        self.owner = None  # generation of an away that lock wrote and nobody has touched since
+        self.owner = None
         self.clock = EventClock(self)
         self.start = self.clock.now
         self.next_event = self.start + 1
@@ -79,7 +79,6 @@ class Machine:
         if not ok:
             self.violations.append("seed %d at %d s: %s" % (self.seed, self.clock.now - self.start, what))
 
-    # -- the pretend machine ---------------------------------------------------
 
     def is_locked(self):
         if self.lock_due is not None and self.clock.now >= self.lock_due:
@@ -87,7 +86,7 @@ class Machine:
         return self.locked
 
     def request_lock(self):
-        if not self.is_locked() and self.rng.random() > 0.1:  # sometimes the locker ignores it
+        if not self.is_locked() and self.rng.random() > 0.1:
             self.lock_due = self.clock.now + self.rng.choice((0, 0, 1, 3))
         return 0, "", ""
 
@@ -100,7 +99,7 @@ class Machine:
         return 0, "yes\n" if locked else "no\n", ""
 
     def display_off(self):
-        self.monitor_on = self.rng.random() < 0.2  # sometimes another output keeps the server on
+        self.monitor_on = self.rng.random() < 0.2
         return 0, "", ""
 
     def xset_q(self):
@@ -135,7 +134,6 @@ class Machine:
                 self.check(not self.low(), "still held on a low battery")
             proc.polled = True
 
-    # -- presence --------------------------------------------------------------
 
     def disk(self):
         try:
@@ -175,7 +173,6 @@ class Machine:
                        "generation": old["generation"] + 1 if old else 1}, handle)
         self.owner = None
 
-    # -- commands --------------------------------------------------------------
 
     @property
     def depth(self):
@@ -204,7 +201,7 @@ class Machine:
     def lock(self):
         flags = [f for f in ("--signal-afkswitch", "--keep-awake", "--display-off") if self.rng.random() < 0.7]
         if self.stack and "--keep-awake" in flags:
-            flags.remove("--keep-awake")  # one hold at a time keeps the run short
+            flags.remove("--keep-awake")
         command, code, out, err = self.command(["lock"] + flags)
         text = out + err
         self.check(code in (0, 3), "lock exit %d" % code)
@@ -239,7 +236,7 @@ class Machine:
             self.battery(self.rng.choice((3, 9, 11, 60, 100, "?")),
                          self.rng.choice(("Charging", "Full", "Discharging")))
         elif kind == "suspend":
-            self.clock.now += self.rng.uniform(60, 2 * 3600)  # the monotonic clock jumps
+            self.clock.now += self.rng.uniform(60, 2 * 3600)
             self.seen["suspend"] += 1
             if self.rng.random() < 0.3:
                 self.kill_child()
@@ -248,7 +245,7 @@ class Machine:
         elif kind in ("unreadable", "readable"):
             self.readable = kind == "readable"
         elif kind == "monitor":
-            self.monitor_on = True  # a second screen wakes or is plugged in
+            self.monitor_on = True
 
     def kill_child(self):
         for proc in self.procs:
@@ -265,7 +262,7 @@ class AcceleratedDay(unittest.TestCase):
                 while machine.clock.now - machine.start < DAY:
                     machine.clock.sleep(60)
                 self.assertEqual(machine.violations[:5], [], "seed %d" % seed)
-        if len(SEEDS) > 1:  # the days are not empty: each of these happened at least once
+        if len(SEEDS) > 1:
             for what in ("away", "back", "back refused", "not confirmed", "unlocked: keep-awake released",
                          "low battery: ", "inhibitor ended", "not taken on low battery", "suspend",
                          "overlapping back", "overlapping lock"):

@@ -103,8 +103,6 @@ namespace AFKLocker.Tests
         {
             PathRedactor redactor = TestRedactor.Create();
 
-            // A portable copy on a second drive, in a folder named after a
-            // project, a company, or a person.
             string result = redactor.RedactPath(@"E:\Consultoria Silva\tools\AFKLockerWatcher.exe");
 
             Assert.Equal(@"<path>\AFKLockerWatcher.exe", result,
@@ -309,9 +307,6 @@ namespace AFKLocker.Tests
         private static void UnreadablePowerIsSurvivable()
         {
             var power = new FakePowerConfiguration();
-            // Nothing set: every read throws PowerSettingNotFound, and the
-            // scheme read still works, so the snapshot survives - but a machine
-            // where the whole read fails must not take the report down either.
             power.MissingSettings.UnionWith(PowerSettings.All.Select(s => s.Key));
 
             DiagnosticReport report = Build(power, new FakePowerInformation(), new FakeSettingsStore(),
@@ -443,8 +438,8 @@ namespace AFKLocker.Tests
         /// </summary>
         private static readonly string[] ForbiddenLiterals =
         {
-            "marta",            // the user name from the fake environment
-            @"C:\Users\",       // any un-redacted profile path
+            "marta",
+            @"C:\Users\",
             "SerialNumber",
             "MachineGuid"
         };
@@ -465,10 +460,6 @@ namespace AFKLocker.Tests
 
         private static void AssertNoPersonalData(string content, string where)
         {
-            // A four-part version number ("0.3.0.0") has the same shape as an
-            // IPv4 address. Take the known version out first so the check tests
-            // what it means to test rather than tripping over the product's own
-            // version string.
             string subject = Regex.Replace(content, @"\b\d+\.\d+\.\d+\.\d+\b",
                 delegate(Match m) { return IsVersionLike(content, m) ? "<version>" : m.Value; });
 
@@ -500,7 +491,6 @@ namespace AFKLocker.Tests
                 if (!int.TryParse(part, out value) || value > 255) return true;
             }
 
-            // Within reach of a version label, treat it as a version.
             int start = Math.Max(0, match.Index - 40);
             string context = content.Substring(start, match.Index - start);
             return context.IndexOf("version", StringComparison.OrdinalIgnoreCase) >= 0
@@ -580,9 +570,6 @@ namespace AFKLocker.Tests
         [Test("Export to an unwritable location fails cleanly")]
         private static void ExportFailureIsReported()
         {
-            // The exact exception type is the framework's business; what matters
-            // is that an impossible destination fails loudly rather than leaving
-            // the user believing a report was saved.
             Assert.Throws<Exception>(
                 () => new DiagnosticsBundle().Write(BuildReport(false), @"\\?\nonexistent\x.zip"),
                 "an impossible path throws rather than silently doing nothing");
@@ -604,7 +591,6 @@ namespace AFKLocker.Tests
         {
             string json = BuildReport(true).ToJson();
 
-            // Checking for expected substrings would have missed a missing comma
             // between array elements, which is exactly the bug this catches.
             MiniJson.Parse(json);
 
@@ -646,7 +632,7 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
-            provider.Emit(LidState.Opened);   // the position on registration
+            provider.Emit(LidState.Opened);
 
             provider.Emit(LidState.Closed);
             provider.Emit(LidState.Opened);
@@ -661,7 +647,7 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
-            provider.Emit(LidState.Opened);   // the position on registration
+            provider.Emit(LidState.Opened);
 
             provider.Emit(LidState.Closed);
 
@@ -695,12 +681,9 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
-            provider.Emit(LidState.Opened);   // the position on registration
+            provider.Emit(LidState.Opened);
             provider.Emit(LidState.Closed);
 
-            // Nothing to assert against a locker, because the type does not have
-            // one: the only way this test could lock the machine is if someone
-            // added that dependency, and this test would then stop compiling.
             Assert.True(test.SawClose, "the event was observed, and nothing else happened");
         }
 
@@ -710,7 +693,7 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             var test = new LidDetectionTest(provider);
             test.Start();
-            provider.Emit(LidState.Opened);   // the position on registration
+            provider.Emit(LidState.Opened);
             test.Stop();
 
             provider.Emit(LidState.Closed);

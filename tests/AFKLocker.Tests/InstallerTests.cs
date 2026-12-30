@@ -42,7 +42,6 @@ namespace AFKLocker.Tests
             }
         }
 
-        // What 0.7.0 wrote, byte for byte apart from line endings.
         private static readonly string[] OldSettings =
         {
             "# AFKLocker settings",

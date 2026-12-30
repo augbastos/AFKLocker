@@ -69,7 +69,6 @@ namespace AFKLocker.Tests
                 "./tools/Test-Installer.ps1 -Setup $setup -PreviousSetup $previous" })
                 Assert.True(installer.Contains(required), "installer cycle: " + required);
             Assert.False(installer.Contains("    if:"), "installer cycle is unconditional");
-            // The source folder portable/ must never be the staging folder of the Windows zip.
             Assert.False(Regex.IsMatch(Read(".github/workflows/release.yml"), @"(-Path|README\.md) portable\b"), "release staging");
             string gate = Job(workflow, "ci-passed");
             Assert.True(gate.Contains("needs: [safety, build, portable, installer, owner-approval]"), "gate waits for every job");
@@ -124,7 +123,6 @@ namespace AFKLocker.Tests
             File.WriteAllText(path, "#!/usr/bin/env bash\nset -eu\n" + body.Replace("\r\n", "\n"), new UTF8Encoding(false));
         }
 
-        // Runs the real safety.sh against fake curl/tar/gitleaks/git/gh; returns exit code, output and the scan arguments.
         private static string[] RunPolicy(string plantGitleaks, string baseSha, string headSha, string changedFiles)
         {
             string work = Path.Combine(Path.GetTempPath(), "afklocker-safety-" + Guid.NewGuid().ToString("N"));
@@ -210,8 +208,6 @@ namespace AFKLocker.Tests
         [Test("A PR cannot configure its own scanner")]
         private static void PrCannotConfigureItsOwnScanner()
         {
-            // The PR's .gitleaksignore/.gitleaks.toml are gone before gitleaks runs,
-            // and adding or changing them (or .gitattributes) needs the owner.
             string[] run = RunPolicy("plant", new string('a', 40), FakeHead, "docs/test.md");
             Assert.Equal("0", run[0], run[1]);
             Assert.False(run[2].Contains("present"), "planted scanner files are removed before the scan");
@@ -241,7 +237,6 @@ namespace AFKLocker.Tests
             string gate = Job(Read(".github/workflows/ci.yml"), "ci-passed");
             string command = gate.Substring(gate.IndexOf("        run: |\n", StringComparison.Ordinal) + "        run: |\n".Length);
             var test = new StringBuilder("$gate = {\n" + command + "\n}\n");
-            // Execute the workflow's command, rather than a second implementation of its rules.
             test.AppendLine(@"
 $ErrorActionPreference = 'Stop'
 foreach ($eventName in 'pull_request', 'push', 'workflow_dispatch') {

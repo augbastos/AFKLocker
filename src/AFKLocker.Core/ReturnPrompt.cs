@@ -75,13 +75,12 @@ namespace AFKLocker.Core
         public void Show(string message, bool canDismiss)
         {
             _canDismiss = canDismiss;
-            if (_form != null && _form.IsDisposed) Dispose(); // something closed it: the way back returns
+            if (_form != null && _form.IsDisposed) Dispose();
             if (_form == null) Build();
             _text.Text = message;
             if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
             if (KeepHidden)
             {
-                // Creating the handle builds the child controls without showing anything.
                 IntPtr unused = _form.Handle;
                 return;
             }
@@ -110,7 +109,6 @@ namespace AFKLocker.Core
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
-            // Core has no System.Drawing reference, so the messages carry their own line breaks.
             _text = new Label { AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
             var back = new Button { Text = "I'm back", AutoSize = true, Padding = new Padding(12, 2, 12, 2) };
             back.Click += delegate { Raise(Confirmed); };
@@ -135,12 +133,10 @@ namespace AFKLocker.Core
             if (_closingOnPurpose) return false;
             if (_canDismiss)
             {
-                // Any close (the X, Task Manager, sign-out) ends the wait.
                 Raise(Dismissed);
                 return false;
             }
-            // The way back is never lost to the X or to another program asking the
-            // window to close. Only Windows or this program ending takes it.
+            // Only Windows or this program ending may take the way back; the X and other programs may not.
             if (reason == CloseReason.WindowsShutDown || reason == CloseReason.ApplicationExitCall) return false;
             _form.WindowState = FormWindowState.Minimized;
             return true;

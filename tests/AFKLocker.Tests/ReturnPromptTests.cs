@@ -118,7 +118,7 @@ namespace AFKLocker.Tests
                     prompt.Show(AfkSession.ProtectedMessage, false);
                     if (large) prompt.FormForTest.Font = font;
                     Size before = prompt.FormForTest.ClientSize;
-                    prompt.Show(summary, false); // a second unlock reuses the window
+                    prompt.Show(summary, false);
 
                     Control label = FindLabel(prompt.FormForTest);
                     Control layout = label.Parent, button = layout.Controls[1];
@@ -145,7 +145,6 @@ namespace AFKLocker.Tests
             return null;
         }
 
-        // ----------------------------------------------------- AfkSession end to end ---
 
         private sealed class FakeSignal : IPresenceSignal
         {
@@ -243,7 +242,7 @@ namespace AFKLocker.Tests
                 rig.TickUntil(delegate { return rig.Signal.AwayCount == 1; }, "away after the confirmed lock");
                 Assert.Equal(0, rig.Signal.BackCount, "not back yet");
 
-                rig.LockState.Locked = false; // someone signs in
+                rig.LockState.Locked = false;
                 rig.TickUntil(delegate { return rig.Prompt != null && rig.Prompt.FormForTest != null; },
                     "the I'm back prompt after the unlock");
                 Assert.False(rig.Prompt.CanDismissForTest, "protected prompt cannot be dismissed");
@@ -254,7 +253,7 @@ namespace AFKLocker.Tests
                 Assert.True(rig.Prompt.HandleClosingForTest(CloseReason.UserClosing), "the X is refused");
                 Assert.False(rig.Finished, "closing did not end AFK");
 
-                rig.LockState.Locked = true; // locked again before the button is pressed
+                rig.LockState.Locked = true;
                 rig.Prompt.RaiseBackClickedForTest();
                 Assert.False(rig.Finished, "a locked session cannot return");
                 Assert.Equal(0, rig.Signal.BackCount, "presence unchanged");
@@ -331,7 +330,6 @@ namespace AFKLocker.Tests
         {
             using (var rig = new Rig(AfkMode.Standard))
             {
-                // Away was never written: end AFK before the lock is confirmed.
                 rig.LockState.Locked = false;
                 rig.Session.OnScreensFinishedForTest();
                 Assert.True(rig.Finished, "finished at once");

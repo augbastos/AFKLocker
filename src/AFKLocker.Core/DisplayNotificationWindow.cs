@@ -101,7 +101,6 @@ namespace AFKLocker.Core
         internal bool RegisterNotifications()
         {
             bool display = Register(GuidConsoleDisplayState);
-            // The per-session status Microsoft recommends for user-mode apps; same values.
             Register(GuidSessionDisplayStatus);
             bool lid = Register(GuidLidSwitchStateChange);
             LidRegistered = lid;
@@ -135,8 +134,7 @@ namespace AFKLocker.Core
                 m.Result = (IntPtr)1;
                 return;
             }
-            // Monitor added, removed or re-detected (an external monitor
-            // waking itself often shows up only here, with no display-state change).
+            // An external monitor waking itself often shows up only here, with no display-state change.
             if (m.Msg == WM_DISPLAYCHANGE ||
                 (m.Msg == WM_DEVICECHANGE && m.WParam.ToInt32() == DBT_DEVNODES_CHANGED))
                 _owner.OnTopologyChange();

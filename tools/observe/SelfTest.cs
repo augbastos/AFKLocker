@@ -1,4 +1,3 @@
-// Made-up events through the pure part of the observer. No Windows calls.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -61,7 +60,7 @@ namespace AFKLocker.Observe
             var rows = new List<Row>();
             var core = new ObservationCore(At(0, false, 2, 0), rows.Add);
             core.Display(DisplayState.On, At(0.1, false, 2, 0));
-            core.Display(DisplayState.On, At(0.2, false, 2, 0)); // second GUID
+            core.Display(DisplayState.On, At(0.2, false, 2, 0));
             core.Lid(LidState.Opened, At(0.3, false, 2, 0));
             core.Power(0, At(0.4, false, 2, 0));
             core.Battery(99, At(0.5, false, 2, 0));
@@ -80,17 +79,17 @@ namespace AFKLocker.Observe
             var core = new ObservationCore(At(0, false, 2, 0), delegate { });
             core.Display(DisplayState.On, At(0, false, 2, 0));
             core.Display(DisplayState.Off, At(10, true, 2, 9));
-            core.Display(DisplayState.On, At(100, true, 2, 99));   // alone
+            core.Display(DisplayState.On, At(100, true, 2, 99));
             core.Display(DisplayState.Off, At(110, true, 2, 109));
-            core.Display(DisplayState.On, At(200, true, 2, 0.5));  // input
+            core.Display(DisplayState.On, At(200, true, 2, 0.5));
             core.Display(DisplayState.Dimmed, At(210, true, 2, 10));
-            core.Display(DisplayState.On, At(211, true, 2, 11));   // dimmed was already lit
+            core.Display(DisplayState.On, At(211, true, 2, 11));
             core.Display(DisplayState.Off, At(220, null, 2, 20));
             core.Display(DisplayState.On, At(230, null, 2, 30));
             core.Display(DisplayState.Off, At(240, false, 2, 40));
-            core.Display(DisplayState.On, At(250, false, 2, 0));   // unlocked: not counted
+            core.Display(DisplayState.On, At(250, false, 2, 0));
             core.Display(DisplayState.Off, At(260, true, 2, 9));
-            core.Display(DisplayState.On, At(270, true, 2, -1));   // input time unknown
+            core.Display(DisplayState.On, At(270, true, 2, -1));
             core.TopologyChange(At(300, true, 1, 200));
             core.TopologyChange(At(310, false, 1, 0));
             core.Resume(At(400, true, 1, 300));
@@ -115,7 +114,7 @@ namespace AFKLocker.Observe
             for (int i = 0; i < 50; i++)
             {
                 core.TopologyChange(At(5 + i * 0.01, true, 1, 100));
-                core.Resume(At(5 + i * 0.01, true, 1, 100)); // interleaved
+                core.Resume(At(5 + i * 0.01, true, 1, 100));
             }
             core.TopologyChange(At(6, true, 1, 100));
             core.Tick(At(8, true, 1, 100));

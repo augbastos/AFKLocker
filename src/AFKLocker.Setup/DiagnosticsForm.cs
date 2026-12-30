@@ -45,7 +45,7 @@ namespace AFKLocker.Setup
         private readonly Button _closeButton = new Button();
 
         private DiagnosticReport _report;
-        private LidDetectionTest _lidTest;   // the last one run, kept for later self-tests
+        private LidDetectionTest _lidTest;
 
         public DiagnosticsForm(Func<SelfTestOptions, DiagnosticReport> runSelfTest,
             Func<LidDetectionTest> createLidTest)
@@ -70,7 +70,6 @@ namespace AFKLocker.Setup
             }
             catch (Exception)
             {
-                // Cosmetic only.
             }
 
             var intro = new Label
@@ -101,8 +100,6 @@ namespace AFKLocker.Setup
             _output.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             _output.Text = "Press \"Run self-test\" to begin.";
 
-            // Laid out left to right from one cursor, with each button sized to
-            // its own text: fixed widths clipped the longer labels.
             int row = ClientSize.Height - 42;
             int x = EdgeMargin;
             x = LayoutButton(_runButton, "Run self-test", x, row, OnRun);
@@ -126,7 +123,6 @@ namespace AFKLocker.Setup
                 _runButton, _lidButton, _exportButton, _copyButton, _reportButton, _closeButton
             });
 
-            // Never narrower than the button row, whose width depends on the font.
             int rowWidth = _reportButton.Right + 8 + _closeButton.Width + EdgeMargin;
             MinimumSize = new Size(SizeFromClientSize(new Size(rowWidth, 0)).Width, 440);
             ClientSizeChanged += delegate
@@ -218,7 +214,6 @@ namespace AFKLocker.Setup
             _lidTest = test;
             if (_report != null)
             {
-                // Shown as part of the report, so the screen and the export agree.
                 test.RecordIn(_report);
                 ShowReport();
                 _output.SelectionStart = _output.TextLength;

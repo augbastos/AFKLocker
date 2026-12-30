@@ -129,8 +129,6 @@ namespace AFKLocker.Tests
             if (WriteFailsWithErrorCode != 0)
                 throw new PowerConfigurationException("Fake write failure.", WriteFailsWithErrorCode);
 
-            // A rollback writes the ORIGINAL value back, so "is this a rollback"
-            // is decided by which set the caller armed, not by guessing.
             bool restoring = _applied.Contains(name);
 
             if (!restoring && WritesThatFail.Contains(name))
@@ -193,7 +191,6 @@ namespace AFKLocker.Tests
         public void Save(PowerBackup backup)
         {
             SaveCount++;
-            // Round-trips through the real serializer so the tests exercise it too.
             _files[backup.Scheme] = backup.Serialize();
         }
 

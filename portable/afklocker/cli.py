@@ -74,7 +74,7 @@ def main(argv=None, system=None, out=None, err=None, presence=None):
     except _Usage as exc:
         warn("usage error: %s" % exc)
         return 2
-    except SystemExit as exc:  # --help
+    except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 0
 
     adapter = detect(system)
@@ -100,7 +100,6 @@ def _presence_for(system):
         monotonic=system.monotonic, sleep=system.sleep)
 
 
-# ------------------------------------------------------------------- doctor --
 
 def _doctor(adapter, args, say):
     report = adapter.doctor()
@@ -123,7 +122,6 @@ def _doctor(adapter, args, say):
     return 0
 
 
-# --------------------------------------------------------------------- lock --
 
 def _confirm(adapter, system, window):
     """Poll the lock state every 0.5 s for `window` seconds. -> (confirmed, how)."""
@@ -188,7 +186,7 @@ def _signal_away(adapter, presence, say, warn):
 
     try:
         result = presence.away(guard=unlocked_meanwhile)
-    except Exception as exc:  # the writer reports its own failures; this is a last guard
+    except Exception as exc:
         warn("warning: presence not signalled: %s. The lock is unaffected." % type(exc).__name__)
         return False
     outcome = result.outcome
@@ -236,7 +234,7 @@ def _start_keep_awake(adapter, system, args, say, warn):
         try:
             second = system.spawn(second_argv)
         except OSError:
-            pass  # reported below as not confirmed
+            pass
     system.sleep(0.5)
     code = handle.poll()
     if code is not None:
@@ -328,7 +326,6 @@ def _release(*holds):
             pass
 
 
-# --------------------------------------------------------------------- back --
 
 def _back(adapter, presence, say, warn):
     def locked_now():
@@ -349,7 +346,7 @@ def _back(adapter, presence, say, warn):
     if why:
         return refuse(why)
     try:
-        result = presence.back(guard=locked_now)  # asked again when the write is about to happen
+        result = presence.back(guard=locked_now)
     except Exception as exc:
         warn("presence: not changed: %s" % type(exc).__name__)
         return 1

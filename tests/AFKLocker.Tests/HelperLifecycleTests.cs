@@ -18,7 +18,7 @@ namespace AFKLocker.Tests
         private static readonly string ExistingHelper = typeof(HelperLifecycleTests).Assembly.Location;
 
         private static readonly HotkeyBinding MenuKey =
-            new HotkeyBinding(HotkeyModifiers.None, 0x5D);          // VK_APPS
+            new HotkeyBinding(HotkeyModifiers.None, 0x5D);
         private static readonly HotkeyBinding CtrlAltL =
             new HotkeyBinding(HotkeyModifiers.Control | HotkeyModifiers.Alt, 0x4C);
 
@@ -46,7 +46,6 @@ namespace AFKLocker.Tests
             Assert.Equal(WatcherState.Ready, watcher.GetState(), context + ": helper ready");
         }
 
-        // ------------------------------------------------- the four states ---
 
         [Test("Manual with the hotkey off runs no helper at all")]
         private static void ManualNoHotkey()
@@ -118,7 +117,6 @@ namespace AFKLocker.Tests
             Assert.True(status.IsConsistent, "and that is a consistent machine");
         }
 
-        // ----------------------------------------------------- transitions ---
 
         [Test("Turning the hotkey off while automatic stays on does NOT kill the helper")]
         private static void DisablingHotkeyKeepsHelperForLid()
@@ -179,7 +177,7 @@ namespace AFKLocker.Tests
                 Hotkey = MenuKey
             });
 
-            manager.Disable();                       // hotkey still holds it up
+            manager.Disable();
             AutoLockResult result = manager.SetHotkey(false, MenuKey);
 
             Assert.True(result.Success, "stood down");
@@ -219,7 +217,6 @@ namespace AFKLocker.Tests
             Assert.Equal(CtrlAltL, settings.Load().Hotkey, "and the new key is saved");
         }
 
-        // -------------------------------------------------------- failures ---
 
         [Test("A hotkey Windows refuses rolls the whole change back")]
         private static void HotkeyConflictRollsBack()
@@ -248,8 +245,6 @@ namespace AFKLocker.Tests
             var autostart = new FakeAutostartRegistry();
             var watcher = new FakeWatcherProcess();
 
-            // Windows accepts a bare modifier in RegisterHotKey - measured - and
-            // then nothing ever fires. Refusing here is the honest answer.
             var ctrlAlone = new HotkeyBinding(HotkeyModifiers.Control, 0x11);
 
             AutoLockResult result = Manager(settings, autostart, watcher).SetHotkey(true, ctrlAlone);
@@ -268,11 +263,9 @@ namespace AFKLocker.Tests
             var watcher = new FakeWatcherProcess();
             AutoLockManager manager = Manager(settings, autostart, watcher);
 
-            manager.Enable();                                   // automatic is working
+            manager.Enable();
             Assert.Equal(WatcherState.Ready, watcher.GetState(), "helper up");
 
-            // The conflict belongs to the hotkey, so starting without it works -
-            // which is exactly what the rollback has to do.
             watcher.StartResult = WatcherStartResult.Failed(WatcherStartFailure.HotkeyRegistrationFailed,
                 "This hotkey is already registered by another application.");
             watcher.FailStartWhile = () => settings.Load().HotkeyEnabled;
@@ -283,14 +276,10 @@ namespace AFKLocker.Tests
             Assert.Equal(LockMode.Automatic, settings.Load().Mode, "automatic is still on");
             Assert.False(settings.Load().HotkeyEnabled, "and the hotkey is not");
 
-            // The rollback restarts the helper with the settings that were put
-            // back, so lid locking keeps working. Losing it would silently break
-            // a feature the user never touched.
             Assert.True(result.IsClean, "the rollback left nothing behind: " + string.Join("; ", result.Residue.ToArray()));
             Assert.Equal(WatcherState.Ready, watcher.GetState(), "and the helper is running again");
         }
 
-        // ---------------------------------------------------- reconciling ---
 
         [Test("Reconcile rewrites a sign-in entry that points somewhere else")]
         private static void ReconcileRepairsWrongAutostart()
@@ -329,7 +318,6 @@ namespace AFKLocker.Tests
             manager.SetTrayIcon(true);
             manager.SetHotkey(true, CtrlAltL);
 
-            // The next sign-in: the helper runs but never says Ready.
             watcher.State = WatcherState.Starting;
             watcher.StartResult = WatcherStartResult.Failed(WatcherStartFailure.HotkeyRegistrationFailed,
                 "This hotkey is already registered by another application.");
@@ -391,7 +379,6 @@ namespace AFKLocker.Tests
             AssertNoHelper(autostart, watcher, "hotkey on with no key");
         }
 
-        // ------------------------------------------- failing open, and loudly ---
 
         [Test("Settings that cannot be read never become a teardown")]
         private static void UnreadableSettingsNeverStandDown()
@@ -413,9 +400,6 @@ namespace AFKLocker.Tests
 
             AutoLockResult result = Manager(settings, autostart, watcher).Reconcile();
 
-            // The old shape read "Manual, no hotkey" from a failed read, decided
-            // nothing needed a helper, and wrote that over the real file. One
-            // transient lock erased the configuration and reported success.
             Assert.False(result.Success, "an unreadable file is not a decision");
             Assert.Equal(savesBefore, settings.SaveCount, "and nothing was written over it");
             Assert.True(autostart.IsRegistered, "the sign-in entry was left alone");
@@ -434,9 +418,6 @@ namespace AFKLocker.Tests
             AutoLockResult result = Manager(settings, autostart, watcher)
                 .Apply(new AutoLockSettings());
 
-            // Reporting success here left an entry that starts a helper for
-            // features that are off - and after an uninstall, one pointing at a
-            // program that no longer exists, with nothing left to remove it.
             Assert.False(result.Success, "an entry that survived is not success");
             Assert.Equal(AutoLockFailure.AutostartFailed, result.Failure, "named for what happened");
             Assert.False(result.IsClean, "and it is listed");
@@ -471,7 +452,6 @@ namespace AFKLocker.Tests
             var autostart = new FakeAutostartRegistry();
             var watcher = new FakeWatcherProcess();
 
-            // No helper binary, so the features cannot be restored at all.
             var manager = new AutoLockManager(settings, autostart, watcher,
                 @"C:\nowhere\AFKLockerWatcher.exe", TestElevation.No);
 
@@ -492,10 +472,6 @@ namespace AFKLocker.Tests
             var settings = new FakeSettingsStore();
             var autostart = new FakeAutostartRegistry();
 
-            // Unhealthy means a readiness signal outlived the process that set
-            // it. There is no process, so Stop truthfully returns false - and
-            // treating that as a failed stop used to make a stale signal block
-            // every change, including the reconciliation meant to clear it.
             var watcher = new FakeWatcherProcess
             {
                 State = WatcherState.Unhealthy,

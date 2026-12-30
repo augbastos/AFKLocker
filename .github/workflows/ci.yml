@@ -8,7 +8,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
-# Read-only by default. Any job needing more asks for it explicitly.
 permissions:
   contents: read
 
@@ -23,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
-      actions: read # the owner-approval environment's rules
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -37,8 +36,6 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      # One-time bootstrap: this migration's base has no safety.sh yet.
-      # Only then use the PR copy; subsequent PRs always execute the base copy.
       - name: Bootstrap safety policy from the PR
         if: hashFiles('base-policy/.github/scripts/safety.sh') == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,23 +78,15 @@ jobs:
       contents: read
 
     steps:
-      # Third-party actions are pinned to an immutable commit SHA, not a tag.
-      # A tag can be moved to point at different code; a SHA cannot.
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           persist-credentials: false
 
-      # The version lives in three files. Bumping two of the three is an
-      # ordinary slip and produces an installer whose file name, Programs and
-      # Features entry and About text disagree, so it is checked rather than
-      # remembered.
       - name: Check versions agree
         shell: pwsh
         run: ./tools/Check-Version.ps1
 
-      # Regenerating the icon from its vector definition must produce exactly
-      # what is committed, otherwise the assets in the repo are not reproducible.
       - name: Verify icon assets are reproducible
         shell: pwsh
         run: |
@@ -110,14 +99,10 @@ jobs:
           }
           Write-Host "Icon assets match their vector source."
 
-      # Build once: the installer packages the same binaries the tests use.
-      # The native compiler needs no SDK installation or dependency restore.
-      # No signing secrets are needed because CI publishes no release.
       - name: Build, run tests and build installer
         shell: pwsh
         run: ./tools/Build.ps1 -Test -Installer -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 
-      # The observer is run by hand on people's machines, so nothing else would notice it breaking.
       - name: Check the display observer's logic
         shell: pwsh
         run: ./tools/Observe-Displays.ps1 -SelfTest
@@ -134,7 +119,6 @@ jobs:
             build/AFKLocker-*-setup.exe
           if-no-files-found: error
 
-  # The only place the installer is ever run: this runner is thrown away.
   installer:
     name: Installer cycle
     needs: build
@@ -155,7 +139,6 @@ jobs:
           name: afklocker-build
           path: build
 
-      # The hash is the one published in that release's SHA256SUMS.txt.
       - name: Download the previous public release
         shell: pwsh
         run: |
@@ -185,7 +168,6 @@ jobs:
         include:
           - { name: "Linux, Python 3.9", os: ubuntu-24.04, python: "3.9" }  # newer images have no 3.9
           - { name: "Linux, Python 3.13", os: ubuntu-latest, python: "3.13" }
-          # macos-13 was retired in December 2025; macos-15-intel is the remaining Intel runner.
           - { name: "macOS Intel", os: macos-15-intel, python: "3.13" }
           - { name: "macOS Apple Silicon", os: macos-15, python: "3.13" }
           - { name: "Windows", os: windows-latest, python: "3.13" }
@@ -201,20 +183,16 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      # Fakes only: nothing here locks, sleeps or changes anything on the runner.
       - name: Portable tests
         working-directory: portable
         run: python -B -m unittest discover -s tests -v
 
-      # A read-only report of what the runner reports. A runner has no desktop, so
-      # most capabilities read "no"; that is the point of the feature detection.
       - name: Doctor (read-only)
         working-directory: portable
         run: python -B -I afklocker doctor --json
 
   owner-approval:
     name: Owner approval
-    # Safety leaves this change to the owner. Once every other job has passed, it waits for the approval.
     # Safety also compares this job, itself and "CI passed" with the base: a change cannot remove its own approval.
     needs: [safety, build, portable, installer]
     if: needs.safety.outputs.needs_owner == 'true'

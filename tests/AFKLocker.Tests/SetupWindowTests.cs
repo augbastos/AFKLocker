@@ -28,7 +28,6 @@ namespace AFKLocker.Tests
             };
         }
 
-        // ---------------------------------------------------------- battery ---
 
         [Test("the battery box shows what is applied, and unticking it puts only the battery settings back")]
         private static void BatteryBoxFollowsTheMachine()
@@ -112,7 +111,6 @@ namespace AFKLocker.Tests
             }
         }
 
-        // ----------------------------------------------------------- hotkey ---
 
         [Test("typing and editing keys alone never replace the hotkey, and the box shows the saved one")]
         private static void TypingKeysAreRefused()
@@ -212,7 +210,6 @@ namespace AFKLocker.Tests
             }
         }
 
-        // --------------------------------------------------------- open AFK ---
 
         [Test("while AFK is active, changes that would end it or undo its lid setting are refused")]
         private static void OpenAfkRefusesChanges()
@@ -221,7 +218,7 @@ namespace AFKLocker.Tests
             {
                 rig.Open();
                 rig.Click("_applyButton");
-                rig.Power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Sleep); // so the session has a lid to hold
+                rig.Power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Sleep);
 
                 using (rig.StartAfk())
                 {
@@ -262,7 +259,7 @@ namespace AFKLocker.Tests
         {
             using (var rig = new SetupWindowRig().With(WithHotkey(LockMode.Manual)))
             {
-                rig.Autostart.Preset(null); // repairing this restarts the helper
+                rig.Autostart.Preset(null);
                 using (rig.StartAfk())
                 {
                     rig.Open();
@@ -277,7 +274,6 @@ namespace AFKLocker.Tests
             }
         }
 
-        // --------------------------------------------------------- messages ---
 
         [Test("when Manual cannot be reached, Setup says Automatic could not be turned off")]
         private static void FailedManualSaysSo()
@@ -394,7 +390,6 @@ namespace AFKLocker.Tests
             Assert.Equal("Ready for AFKLocker - with notes above", ReadinessEvaluator.Evaluate(snapshot).Summary, "summary");
         }
 
-        // --------------------------------------------------------- settings ---
 
         [Test("switching a feature while the settings file cannot be read changes nothing")]
         private static void UnreadableSettingsAreNotErased()

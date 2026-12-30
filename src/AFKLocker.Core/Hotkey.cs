@@ -24,14 +24,12 @@ namespace AFKLocker.Core
     /// <summary>A chosen key combination. Immutable; comparing two is comparing what they mean.</summary>
     public sealed class HotkeyBinding : IEquatable<HotkeyBinding>
     {
-        // Virtual keys that are only ever modifiers. Windows accepts these in
-        // RegisterHotKey - measured, not assumed - and then nothing sensible
-        // ever fires, which is worse than a refusal because it looks configured.
+        // RegisterHotKey accepts a modifier alone, and then nothing ever fires.
         private static readonly uint[] ModifierOnlyKeys =
         {
-            0x10, 0x11, 0x12,               // Shift, Control, Alt
-            0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5,  // the left/right variants
-            0x5B, 0x5C                      // Left Windows, Right Windows
+            0x10, 0x11, 0x12,
+            0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5,
+            0x5B, 0x5C
         };
 
         public static readonly HotkeyBinding Empty = new HotkeyBinding(HotkeyModifiers.None, 0);
@@ -104,10 +102,10 @@ namespace AFKLocker.Core
         /// <summary>Keys that neither type, edit nor move a cursor. Anything unlisted needs Ctrl, Alt or Win.</summary>
         private static bool WorksAlone(uint virtualKey)
         {
-            return virtualKey == 0x5D                               // Menu
-                || virtualKey == 0x13 || virtualKey == 0x91         // Pause, Scroll Lock
-                || (virtualKey >= 0x70 && virtualKey <= 0x87)       // F1-F24
-                || (virtualKey >= 0xA6 && virtualKey <= 0xB7);      // browser, volume, media and launch keys
+            return virtualKey == 0x5D
+                || virtualKey == 0x13 || virtualKey == 0x91
+                || (virtualKey >= 0x70 && virtualKey <= 0x87)
+                || (virtualKey >= 0xA6 && virtualKey <= 0xB7);
         }
 
         /// <summary>What the user sees: "Menu", "Ctrl + Alt + L".</summary>
@@ -152,8 +150,6 @@ namespace AFKLocker.Core
             if (!uint.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out key))
                 return false;
 
-            // Anything outside the four documented modifier bits is not something
-            // this wrote, and guessing at it would bind a key the user never chose.
             const int KnownModifiers = 0x0F;
             if (modifiers != (modifiers & KnownModifiers)) return false;
             if (key == 0 || key > 0xFF) return false;
@@ -197,7 +193,7 @@ namespace AFKLocker.Core
         private static Dictionary<uint, string> BuildNames()
         {
             var names = new Dictionary<uint, string>();
-            names[0x5D] = "Menu";           // VK_APPS - the Application key
+            names[0x5D] = "Menu";
             names[0x08] = "Backspace";
             names[0x09] = "Tab";
             names[0x0D] = "Enter";
@@ -237,13 +233,13 @@ namespace AFKLocker.Core
             string name;
             if (Names.TryGetValue(virtualKey, out name)) return name;
 
-            if (virtualKey >= 0x30 && virtualKey <= 0x39)   // 0-9
+            if (virtualKey >= 0x30 && virtualKey <= 0x39)
                 return ((char)virtualKey).ToString(CultureInfo.InvariantCulture);
-            if (virtualKey >= 0x41 && virtualKey <= 0x5A)   // A-Z
+            if (virtualKey >= 0x41 && virtualKey <= 0x5A)
                 return ((char)virtualKey).ToString(CultureInfo.InvariantCulture);
-            if (virtualKey >= 0x70 && virtualKey <= 0x87)   // F1-F24
+            if (virtualKey >= 0x70 && virtualKey <= 0x87)
                 return "F" + (virtualKey - 0x6F).ToString(CultureInfo.InvariantCulture);
-            if (virtualKey >= 0x60 && virtualKey <= 0x69)   // numpad 0-9
+            if (virtualKey >= 0x60 && virtualKey <= 0x69)
                 return "Num " + (virtualKey - 0x60).ToString(CultureInfo.InvariantCulture);
 
             return "Key " + virtualKey.ToString(CultureInfo.InvariantCulture);
@@ -363,8 +359,7 @@ namespace AFKLocker.Core
             if (problem != null)
                 return HotkeyRegistrationResult.Failed(HotkeyRegistrationFailure.NotUsable, problem);
 
-            // Never hold two at once: a rebind that left the old one registered
-            // would leak a reservation nobody can name or release.
+            // Never hold two at once: the old one would be a reservation nobody can release.
             Unregister();
 
             if (RegisterHotKey(_window, _id, (uint)binding.Modifiers | MOD_NOREPEAT, binding.VirtualKey))
@@ -394,7 +389,6 @@ namespace AFKLocker.Core
             }
             catch (Exception)
             {
-                // The window is already gone, which released it anyway.
             }
         }
 
@@ -441,8 +435,6 @@ namespace AFKLocker.Core
             if (problem != null)
                 return HotkeyRegistrationResult.Failed(HotkeyRegistrationFailure.NotUsable, problem);
 
-            // A null window means "this thread", which is enough to reserve and
-            // release, and leaves no window behind to clean up.
             if (RegisterHotKey(IntPtr.Zero, ProbeId, (uint)binding.Modifiers | MOD_NOREPEAT,
                 binding.VirtualKey))
             {

@@ -171,20 +171,10 @@ namespace AFKLocker.Core
 
             try
             {
-                // Before anything changes, so there is no moment where a setting
-                // is changed and nothing would put it back after a crash. Failing
-                // to arm is not a reason to refuse AFK: the next activation still
-                // restores a stale snapshot first.
+                // Arm the recovery before changing any setting, or a crash in between leaves nothing to restore it.
                 session.ArmRecovery();
 
-                // Power first: from this point forward closing the lid cannot
-                // win a race with setup. Lock and issue the first display-off
-                // request before talking to optional keyboard firmware, which
-                // can be slow or unavailable. The lid path (lockSession false) is
-                // the Automatic mode: it leaves power alone so the "keep running
-                // on battery" choice made in Setup stays in charge. If Windows
-                // refuses the power change, the PC is still locked before the
-                // error is reported.
+                // Power before the lock: closing the lid must not win a race with setup.
                 if (lockSession)
                 {
                     try
@@ -207,8 +197,6 @@ namespace AFKLocker.Core
                     throw new InvalidOperationException(
                         "Windows would not provide the display and lid notifications AFK mode needs.");
 
-                // Lighting is deliberately non-fatal: a firmware mismatch must
-                // not stop the lock and display guarantees.
                 try
                 {
                     lighting.Enter();
@@ -237,11 +225,10 @@ namespace AFKLocker.Core
             try
             {
                 _returned = new EventWaitHandle(false, EventResetMode.ManualReset, _options.ReturnEventName);
-                _returned.Reset(); // a new absence: an earlier return is not about this one
+                _returned.Reset();
             }
             catch (Exception)
             {
-                // Each session then ends with its own button.
             }
         }
 
@@ -281,7 +268,6 @@ namespace AFKLocker.Core
         {
             IPresenceSignal signal = _options.Signal;
             if (signal == null || _restored) return;
-            // File work off the UI thread: it may wait for another writer's lock.
             _away = Task.Run(delegate { PresenceResult = signal.Away(); });
         }
 
@@ -296,7 +282,7 @@ namespace AFKLocker.Core
         /// <summary>Low battery: Windows' own battery actions apply again; the screens stay dark.</summary>
         internal void OnLowBattery()
         {
-            if (_holdsPower) _gavePowerBack = true; // the lid path never kept it awake
+            if (_holdsPower) _gavePowerBack = true;
             try
             {
                 _power.Release();
@@ -319,11 +305,10 @@ namespace AFKLocker.Core
             try
             {
                 _power.Enter();
-                RestoreError = null; // entering restored anything left over first
+                RestoreError = null;
             }
             catch (Exception)
             {
-                // The PC stays locked, on the user's own power behaviour.
             }
         }
 
@@ -345,12 +330,11 @@ namespace AFKLocker.Core
                 }
                 _prompt.Show(message, canDismiss);
                 _screens.KeepAboveGuard(_prompt.Handle);
-                WatchForReturn(); // the user may already have come back in the other product
+                WatchForReturn();
             }
             catch (Exception)
             {
-                // Never trap the user: without the button, protected AFK ends
-                // on this (signed-in) unlock, exactly like standard AFK.
+                // Never trap the user: without the button, protected AFK ends on this unlock.
                 if (!canDismiss && !_restored) _screens.Return();
                 else if (canDismiss) CompleteReturn(false);
             }
@@ -379,8 +363,6 @@ namespace AFKLocker.Core
             DateTime? back = _options.Signal.BackSinceUtc();
             if (_restored)
             {
-                // AFK is over and only the presence was left to ask about: any return
-                // answers it, and it says nothing about another session's absence.
                 if (back != null) CompleteReturn(true);
             }
             else if (back > _screens.LastLockedUtc) OnPromptConfirmed();
@@ -391,7 +373,6 @@ namespace AFKLocker.Core
             _returnConfirmed = true;
             if (!_restored)
             {
-                // Protected AFK: refused while the session is still locked.
                 if (!_screens.Return()) _returnConfirmed = false;
                 return;
             }
@@ -406,13 +387,11 @@ namespace AFKLocker.Core
             // Before anything slow: an absence started meanwhile must not see this return.
             if (_returnConfirmed) ReleaseReturned();
 
-            // Restore Windows power behaviour first. Keyboard firmware work
-            // can take a moment and must not extend the temporary lid policy
-            // into the user's normal session.
+            // Power before the keyboard firmware, which can be slow.
             try
             {
                 _power.Dispose();
-                RestoreError = null; // an earlier failed release was retried here
+                RestoreError = null;
             }
             catch (Exception ex)
             {
@@ -428,9 +407,6 @@ namespace AFKLocker.Core
                 if (LightingError == null) LightingError = ex.Message;
             }
 
-            // Judged by what is still saved, not by which call threw: an
-            // overlapping session may own the lid values, and lighting can
-            // report an error after it was restored.
             if (_recovery != null && RestoreError == null &&
                 !_power.HasPendingRestore && !_lighting.HasPendingRestore)
             {
@@ -445,7 +421,6 @@ namespace AFKLocker.Core
 
             if (_disposed) return;
             // An absence still being written would otherwise be recorded with no way back offered.
-            // It gives up by itself after a few seconds of another writer's lock.
             if (_away != null) Task.WaitAny(_away);
             if (!SignalPending())
             {
@@ -458,11 +433,7 @@ namespace AFKLocker.Core
                 return;
             }
 
-            // Standard AFK ended (input or unlock). "Back" still needs the
-            // explicit button, offered once the session is signed in.
-            // Unknown counts as signed in: a prompt shown on a locked desktop
-            // simply waits behind the lock screen, while waiting for an unlock
-            // that already happened would never end.
+            // Unknown counts as signed in: waiting for an unlock that already happened would never end.
             if (SafeIsLocked() != true)
             {
                 ShowPrompt(PresenceMessage, true);
@@ -506,9 +477,8 @@ namespace AFKLocker.Core
                 catch (Exception)
                 {
                 }
-                // The user said they are back: a busy or unreadable state file must not swallow that.
                 if (PresenceResult != null && PresenceResult.Outcome == PresenceSignalOutcome.Failed && SignalPending()
-                    && _options.Signal.BackSinceUtc() == null) // already back there: nothing left to save
+                    && _options.Signal.BackSinceUtc() == null)
                 {
                     ShowPrompt(PresenceFailedMessage, true);
                     return;

@@ -201,8 +201,6 @@ namespace AFKLocker.Core.Diagnostics
             json.Property("generatedUtc", GeneratedUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
             json.Property("overall", Overall.ToString());
 
-            // Facts are emitted as nested objects from their dotted keys, so a
-            // reader gets environment{}, power{}, watcher{} and so on.
             var groups = new List<string>();
             foreach (KeyValuePair<string, object> fact in Facts)
             {

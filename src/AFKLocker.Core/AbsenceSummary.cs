@@ -26,11 +26,11 @@ namespace AFKLocker.Core
         private readonly Func<DateTime> _clock;
         private readonly DateTime _startedUtc;
         private bool _locked;
-        private bool? _lit;              // null: Windows has not said yet
-        private DateTime _settledUtc;    // until then, a lit screen is part of the lock
-        private DateTime? _darkDueUtc;   // locked, and not dark yet
+        private bool? _lit;
+        private DateTime _settledUtc;
+        private DateTime? _darkDueUtc;
         private bool _sawDark;
-        private DateTime? _relitUtc;     // the counted light-up that is still on
+        private DateTime? _relitUtc;
         private int _relights;
         private bool _maybeMore;
         private DateTime _resumedUtc;
@@ -76,7 +76,7 @@ namespace AFKLocker.Core
             DateTime now = _clock();
             if (relit && now < _settledUtc)
             {
-                _darkDueUtc = _settledUtc; // Windows lights a monitor for the lock screen
+                _darkDueUtc = _settledUtc;
             }
             else if (relit)
             {

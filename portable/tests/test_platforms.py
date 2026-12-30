@@ -2,7 +2,7 @@ import json
 import plistlib
 import unittest
 
-from fakes import Runner, fake_system, hint, linux_env, run_cli  # first: it sets sys.path
+from fakes import Runner, fake_system, hint, linux_env, run_cli
 from afklocker.platforms import MAC_CGSESSION, detect
 
 BUS = ["busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
@@ -72,7 +72,6 @@ class LinuxSessions(unittest.TestCase):
         hint(runner, "2", "yes")
         adapter = detect(linux(linux_env("GNOME"), runner=runner))
         self.assertEqual(adapter.lock_state(), (True, "logind LockedHint"))
-        # no logind answer: GetActive never confirms a lock; it can only refuse back
         runner2 = Runner()
         runner2.on(["busctl", "--user", "call", "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
                     "org.gnome.ScreenSaver", "GetActive"], (0, "b true\n", ""))
@@ -103,7 +102,7 @@ class LinuxSessions(unittest.TestCase):
         self.assertEqual(labels, ["loginctl lock-session", "xdg-screensaver lock"])
         self.assertEqual(adapter.display_off_argv()[0], ["xset", "dpms", "force", "off"])
         caps = adapter.doctor()["capabilities"]
-        self.assertIsNone(caps["lock_verification"]["available"])  # depends on the locker
+        self.assertIsNone(caps["lock_verification"]["available"])
         self.assertTrue(caps["display_off"]["available"])
         self.assertTrue(caps["display_off"]["verifiable"])
 
@@ -127,7 +126,7 @@ class LinuxSessions(unittest.TestCase):
             self.assertFalse(report["session"]["graphical"])
             self.assertEqual(adapter.lock_methods(), [])
             self.assertFalse(report["capabilities"]["lock"]["available"])
-            self.assertFalse(report["capabilities"]["idle_sleep_inhibit"]["available"])  # no systemd dir
+            self.assertFalse(report["capabilities"]["idle_sleep_inhibit"]["available"])
 
     def test_ssh_is_remote_and_not_graphical(self):
         runner = Runner()
@@ -230,7 +229,6 @@ class MacOS(unittest.TestCase):
         runner = Runner()
         runner.on(self.ROOT, ioreg_root([{"kCGSSessionUserIDKey": 1000}]))
         self.assertEqual(detect(self.mac(runner=runner)).lock_state()[0], False)
-        # someone else's locked session does not count for me
         runner = Runner()
         runner.on(self.ROOT, ioreg_root([{"kCGSSessionUserIDKey": 1000},
                                          {"kCGSSessionUserIDKey": 501, "CGSSessionScreenIsLocked": True}]))
@@ -342,7 +340,6 @@ class LinuxLidSwitches(unittest.TestCase):
         return doctor(linux(linux_env("GNOME"), files=files))["capabilities"]["lid"]
 
     def test_a_lid_switch_under_another_device_name(self):
-        # many ARM laptops report the lid through gpio-keys: SW_LID is bit 0 of the switch bitmap
         lid = self.lid('N: Name="gpio-keys"\nB: EV=21\nB: SW=1\n')
         self.assertEqual(lid["lid"], "present")
 

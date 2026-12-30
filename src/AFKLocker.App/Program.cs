@@ -104,8 +104,6 @@ namespace AFKLocker.App
             string legacyRestoreError = null;
             try
             {
-                // A failed one-time cleanup must not stop the lock: say so
-                // after the session ends instead.
                 try
                 {
                     RestoreLegacyPersistentConfiguration();
@@ -134,7 +132,6 @@ namespace AFKLocker.App
 
             RunAfkSession(session);
 
-            // Input can end AFK while a slow lock is still completing.
             for (int i = 0; i < 12 && session.LockFailed; i++) System.Threading.Thread.Sleep(250);
             if (session.LockFailed)
                 ShowError("Windows never confirmed the lock, so AFK mode ended.\r\n\r\n"
@@ -195,11 +192,7 @@ namespace AFKLocker.App
         /// </summary>
         private static void RunAfkSession(AfkSession session)
         {
-            // Deliberately no "only one instance" lock here. The obvious design
-            // is a mutex so two locks in a row cannot both blank, and it is a
-            // trap: when the holder gets stuck, every later lock skips blanking
-            // and says nothing. Two blankers briefly asking for the same thing
-            // is harmless; a silent opt-out is not.
+            // No single-instance mutex: a stuck holder would make every later lock skip the screens and say nothing.
             if (session == null) return;
 
             try
@@ -218,9 +211,6 @@ namespace AFKLocker.App
             }
             catch (Exception)
             {
-                // Cosmetic by definition: the session is locked either way, and
-                // an error box about a monitor after the screen went dark would
-                // be worse than the problem.
             }
         }
 
@@ -254,7 +244,6 @@ namespace AFKLocker.App
 
             if (failures.Count == 0) return 0;
 
-            // Try again at the next sign-in rather than giving up.
             try
             {
                 AfkRecovery recovery = AfkRecovery.ForExecutable(Application.ExecutablePath);
@@ -264,7 +253,6 @@ namespace AFKLocker.App
             {
             }
 
-            // The uninstaller runs this quietly: nobody is there to close a dialog.
             if (!quiet) ShowError("An AFK session was interrupted, and AFKLocker could not put everything back.\r\n\r\n"
                                   + string.Join("\r\n", failures.ToArray()));
             return 1;

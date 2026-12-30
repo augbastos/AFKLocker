@@ -36,10 +36,6 @@ namespace AFKLocker.Core
 
         public AutoLockSettings()
         {
-            // Manual with no hotkey is the default and stays the default. A
-            // machine with no settings file - or with a 0.4.x settings file that
-            // predates the hotkey - behaves exactly like AFKLocker 0.1.x: nothing
-            // resident, nothing registered.
             Mode = LockMode.Manual;
             HotkeyEnabled = false;
             Hotkey = HotkeyBinding.Empty;
@@ -74,8 +70,6 @@ namespace AFKLocker.Core
                 HelperFeatures features = HelperFeatures.None;
                 if (Mode == LockMode.Automatic) features |= HelperFeatures.LidLock;
 
-                // An enabled hotkey with nothing bound asks the helper for
-                // nothing, and must not be the reason a process exists.
                 if (HotkeyEnabled && Hotkey != null && Hotkey.IsUsable)
                     features |= HelperFeatures.GlobalHotkey;
 
@@ -134,7 +128,6 @@ namespace AFKLocker.Core
                 if (key == "tray-icon-enabled" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
                     settings.TrayIconEnabled = true;
 
-                // Anything but an exact "protected" keeps the standard behaviour.
                 if (key == "afk-mode" && string.Equals(value, "protected", StringComparison.OrdinalIgnoreCase))
                     settings.AfkMode = AfkMode.Protected;
 
@@ -147,8 +140,6 @@ namespace AFKLocker.Core
                 if (key == "hotkey")
                 {
                     HotkeyBinding binding;
-                    // A binding that will not parse is left empty rather than
-                    // guessed at. Guessing would bind a key the user never chose.
                     settings.Hotkey = HotkeyBinding.TryParse(value, out binding)
                         ? binding
                         : HotkeyBinding.Empty;

@@ -105,7 +105,6 @@ namespace AFKLocker.Setup
         {
             UpdateLabels();
 
-            // Both halves seen: there is nothing more to learn from waiting.
             if (_test.SawClose && _test.SawOpen)
             {
                 _instruction.Text = "Lid detection works on this machine.";

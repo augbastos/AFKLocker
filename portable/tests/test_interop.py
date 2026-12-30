@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from fakes import Clock  # first: it sets sys.path
+from fakes import Clock
 from afklocker import presence as P
 
 CLI = os.environ.get("AFKSWITCH_CLI")
@@ -50,7 +50,7 @@ class WithTheRealCli(unittest.TestCase):
 
     def test_cli_back_then_our_away_and_back(self):
         self.cli("afk")
-        self.cli("back")  # generation 2, available
+        self.cli("back")
         self.assertEqual(self.ours.away().outcome, P.CHANGED)
         status = self.cli("status", "--json")
         self.assertEqual((status["status"], status["generation"]), ("afk", 3))
@@ -58,7 +58,6 @@ class WithTheRealCli(unittest.TestCase):
         status = self.cli("status", "--json")
         self.assertEqual((status["status"], status["generation"]), ("available", 4))
         self.assertTrue(self.present())
-        # the CLI can carry on from our generation
         self.assertEqual(self.cli("afk", "lunch")["generation"], 5)
 
     def test_a_manual_cli_afk_note_is_left_untouched_by_our_back(self):

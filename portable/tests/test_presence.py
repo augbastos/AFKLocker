@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest import mock
 
-from fakes import Clock  # first: it sets sys.path
+from fakes import Clock
 from afklocker import presence as P
 
 
@@ -197,8 +197,7 @@ class Away(unittest.TestCase):
     def test_unwritable_folder_fails_after_about_a_second(self):
         clock = Clock()
         presence, folder, claim = make(self.root, clock)
-        presence.dir = os.path.join(self.root, "afkswitch")  # exists
-        # the folder vanishes after the check: creating the lock keeps failing and no lock file exists
+        presence.dir = os.path.join(self.root, "afkswitch")
         os.rmdir(folder)
         os.makedirs(os.path.join(self.root, "x"), exist_ok=True)
         presence._gate = lambda: None
@@ -215,7 +214,7 @@ class Away(unittest.TestCase):
         result = presence.away()
         self.assertEqual(result.outcome, P.FAILED)
         self.assertEqual(read_state(folder), before)
-        self.assertTrue(os.path.exists(os.path.join(folder, "present")))  # disk says available
+        self.assertTrue(os.path.exists(os.path.join(folder, "present")))
         self.assertEqual(leftovers(folder), [])
         self.assertFalse(os.path.exists(claim))
 
@@ -234,7 +233,7 @@ class Away(unittest.TestCase):
     def test_claim_failure_is_a_warning_and_the_away_stands(self):
         presence, folder, claim = make(self.root)
         os.makedirs(os.path.dirname(claim))
-        os.makedirs(claim)  # a folder where the claim file should be
+        os.makedirs(claim)
         result = presence.away()
         self.assertEqual(result.outcome, P.CHANGED)
         self.assertIn("claim could not be saved", result.warning)
@@ -276,7 +275,7 @@ class Away(unittest.TestCase):
     def test_two_away_at_the_same_time_write_once(self):
         presence, folder, claim = make(self.root)
         put_state(folder)
-        writers = [P.Presence(folder, claim) for _ in range(2)]  # real clock: real threads wait
+        writers = [P.Presence(folder, claim) for _ in range(2)]
         results = []
         threads = [threading.Thread(target=lambda w=w: results.append(w.away())) for w in writers]
         for thread in threads:
@@ -316,7 +315,7 @@ class Back(unittest.TestCase):
         result = presence.back()
         self.assertEqual(result.outcome, P.UNCHANGED)
         self.assertEqual(read_state(folder), manual)
-        self.assertFalse(os.path.exists(claim))  # the claim is spent
+        self.assertFalse(os.path.exists(claim))
 
     def test_the_user_already_back_is_left_alone(self):
         presence, folder, claim = make(self.root)
@@ -352,7 +351,7 @@ class Back(unittest.TestCase):
         os.rmdir(folder)
         self.assertEqual(presence.back().outcome, P.UNCHANGED)
         self.assertFalse(os.path.exists(folder))
-        self.assertTrue(os.path.exists(claim))  # the folder may only be unmounted for now
+        self.assertTrue(os.path.exists(claim))
 
     def test_claim_for_another_folder_is_not_used(self):
         presence, folder, claim = make(self.root)
@@ -363,7 +362,7 @@ class Back(unittest.TestCase):
         elsewhere = P.Presence(other, claim)
         self.assertEqual(elsewhere.back().outcome, P.UNCHANGED)
         self.assertEqual(read_state(other)["status"], "afk")
-        self.assertEqual(presence.back().outcome, P.CHANGED)  # the right folder still works
+        self.assertEqual(presence.back().outcome, P.CHANGED)
 
     def test_damaged_claim_is_no_claim(self):
         presence, folder, claim = make(self.root)
@@ -375,8 +374,8 @@ class Back(unittest.TestCase):
 
     def test_a_recreated_state_with_the_same_generation_is_not_ours(self):
         presence, folder, claim = make(self.root)
-        presence.away()  # generation 1
-        theirs = put_state(folder, status="afk", generation=1)  # e.g. deleted, then /afk again
+        presence.away()
+        theirs = put_state(folder, status="afk", generation=1)
         self.assertEqual(presence.back().outcome, P.UNCHANGED)
         self.assertEqual(read_state(folder), theirs)
 
@@ -412,13 +411,13 @@ class Back(unittest.TestCase):
 
     def test_a_claim_written_while_back_waits_for_the_lock_is_used_and_kept(self):
         presence, folder, claim = make(self.root)
-        presence.away()                                   # ours: generation 1
-        put_state(folder, status="available", generation=2)  # the person used AFKSwitch
+        presence.away()
+        put_state(folder, status="available", generation=2)
         other, _f, _c = make(self.root)
         take = presence._take_lock
 
         def another_lock_first():
-            self.assertEqual(other.away().outcome, P.CHANGED)  # generation 3, new claim
+            self.assertEqual(other.away().outcome, P.CHANGED)
             return take()
         presence._take_lock = another_lock_first
         self.assertEqual(presence.back().outcome, P.CHANGED)

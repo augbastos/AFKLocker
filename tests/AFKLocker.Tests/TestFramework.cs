@@ -129,13 +129,11 @@ namespace AFKLocker.Tests
                         + e.Exception.GetType().Name + ": " + e.Exception.Message);
             };
 
-            // Every test file lands in one folder, which goes when the run ends.
             string temp = Path.Combine(Path.GetTempPath(), "afklocker-run-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
             Environment.SetEnvironmentVariable("TMP", temp);
             AppDomain.CurrentDomain.ProcessExit += delegate
             {
-                // Tests that fake a crash leave a lock file open; a timer needs the second pass.
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();
@@ -161,7 +159,6 @@ namespace AFKLocker.Tests
                 .ThenBy(x => x.Method.Name, StringComparer.Ordinal)
                 .ToList();
 
-            // --part=2/4 runs every fourth test, so parts can run side by side.
             string part = args == null ? null : args.FirstOrDefault(a => a.StartsWith("--part=", StringComparison.Ordinal));
             if (part != null)
             {

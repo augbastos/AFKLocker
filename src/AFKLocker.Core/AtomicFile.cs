@@ -29,7 +29,7 @@ namespace AFKLocker.Core
             {
                 writer.Write(content);
                 writer.Flush();
-                stream.Flush(true);   // through to disk, not just the OS cache
+                stream.Flush(true);
             }
 
             Replace(temporary, path);

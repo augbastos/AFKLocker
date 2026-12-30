@@ -51,7 +51,7 @@ $file = "$name-$version-setup.exe"
 if ((Split-Path $Setup -Leaf) -ne $file) { throw "Expected $file (version $version), got $(Split-Path $Setup -Leaf)." }
 $hash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash
 
-$id = "$(($url -split '/')[-2]).$name"  # the GitHub account, as individual publishers do in winget
+$id = "$(($url -split '/')[-2]).$name"
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
 function Write-Manifest([string] $Suffix, [string] $Type, [string] $Body) {

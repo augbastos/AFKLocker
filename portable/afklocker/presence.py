@@ -19,7 +19,7 @@ UNCHANGED = "unchanged"
 NOT_INSTALLED = "not_installed"
 REFUSED = "refused"
 FAILED = "failed"
-BLOCKED = "blocked"  # the caller's guard said no, asked while the state lock was held
+BLOCKED = "blocked"
 
 STATE_FILE = "state.json"
 LOCK_FILE = "state.json.lock"
@@ -38,13 +38,12 @@ class Result:
         self.outcome = outcome
         self.detail = detail
         self.warning = warning
-        self.since = since  # of the state that was written
+        self.since = since
 
     def __repr__(self):
         return "Result(%s, %r, %r)" % (self.outcome, self.detail, self.warning)
 
 
-# ------------------------------------------------------------------ folders --
 
 def resolve_state_dir(environ):
     """(folder, problem). A folder is returned only when it is usable; a problem says why not.
@@ -57,8 +56,7 @@ def resolve_state_dir(environ):
         if not trimmed or not _ABSOLUTE.match(trimmed) or _BARE_DRIVE.match(trimmed):
             return None, "AFKSWITCH_STATE_DIR must be an absolute path to a folder"
         if os.name != "nt" and not trimmed.startswith("/"):
-            # The spec accepts drive-letter paths; on a POSIX system they would name a
-            # folder relative to the working directory, so they are refused here.
+            # The spec accepts drive-letter paths; on POSIX they would name a folder relative to the working directory.
             return None, "AFKSWITCH_STATE_DIR must be an absolute path to a folder"
         return trimmed, None
     home = environ.get("USERPROFILE") if environ.get("OS") == "Windows_NT" else None
@@ -84,7 +82,6 @@ def claim_path(environ, platform):
     return os.path.join(base, "afklocker", "claim.json")
 
 
-# ------------------------------------------------------------------ reading --
 
 def _is_valid_context(text):
     if len(text) > 2048:
@@ -162,7 +159,6 @@ def classify(raw):
     return "valid", {"status": status, "since": since, "context": context, "generation": generation}
 
 
-# ------------------------------------------------------------------- writer --
 
 class Presence:
     """Marks away once the lock is confirmed, and back only for what it wrote itself.
@@ -182,15 +178,13 @@ class Presence:
         self.replace = replace or os.replace
         self.utcnow = utcnow or (lambda: datetime.datetime.now(datetime.timezone.utc))
 
-    # -- public ---------------------------------------------------------------
 
-    # guard: asked with the state lock held, so nothing changes presence between the answer and the
-    # write. It returns why the change must not happen now, or None.
+    # guard runs with the state lock held, so presence cannot change between its answer and the write.
 
     def away(self, guard=None):
         try:
             return self._away(guard)
-        except Exception as exc:  # an integration failure never escapes
+        except Exception as exc:
             return Result(FAILED, _reason(exc))
 
     def back(self, guard=None):
@@ -199,7 +193,6 @@ class Presence:
         except Exception as exc:
             return Result(FAILED, _reason(exc))
 
-    # -- flow -----------------------------------------------------------------
 
     def _gate(self):
         if self.problem:
@@ -253,16 +246,16 @@ class Presence:
         if claim is None:
             return Result(UNCHANGED, "AFKLocker did not mark you away")
         if gate or claim["directory"] != self.dir:
-            # kept: the folder may only be unmounted, or named differently in this shell
+            # Kept: the folder may only be unmounted, or named differently in this shell.
             return Result(UNCHANGED, "the AFKSwitch folder is gone or has changed; left alone")
         token, failure = self._take_lock()
         if failure:
-            return failure  # busy is transient: the claim stays so back can be run again
+            return failure
         try:
             why = guard() if guard else None
             if why:
                 return Result(BLOCKED, why)
-            claim = self._read_claim()  # again: a lock command may have written one while we waited
+            claim = self._read_claim()
             if claim is None or claim["directory"] != self.dir:
                 return Result(UNCHANGED, "AFKLocker did not mark you away")
             kind, state = self._read()
@@ -281,7 +274,6 @@ class Presence:
         finally:
             self._release(token)
 
-    # -- claim ----------------------------------------------------------------
 
     def _write_claim(self, generation, since):
         folder = os.path.dirname(self.claim)
@@ -316,7 +308,6 @@ class Presence:
         if self.claim:
             _quiet_remove(self.claim)
 
-    # -- lock -----------------------------------------------------------------
 
     def _take_lock(self):
         token = uuid.uuid4().hex
@@ -343,7 +334,6 @@ class Presence:
                     missing_since = self.mono()
                 if self.mono() - missing_since >= 1.0:
                     return None, Result(FAILED, "the AFKSwitch folder cannot be written")
-            # shortcut: never breaks a dead lock (the Switch's own writers do); upgrade if users report AFKLocker giving up
             if self.mono() - started >= self.lock_wait:
                 return None, Result(FAILED, "another presence change is in progress")
             self.sleep(0.05)
@@ -367,7 +357,6 @@ class Presence:
                 pass
             self.sleep(0.01)
 
-    # -- write ----------------------------------------------------------------
 
     def _write(self, token, status, generation):
         state_path = os.path.join(self.dir, STATE_FILE)
@@ -384,7 +373,7 @@ class Presence:
             return Result(FAILED, STALLED)
 
         now = self.utcnow()
-        # To the millisecond: back tells its own absence from another one of the same generation by this.
+        # To the millisecond: back tells its own absence from another of the same generation by this.
         since = now.strftime("%Y-%m-%dT%H:%M:%S") + ".%03d+00:00" % (now.microsecond // 1000)
         body = ('{"version": 2, "status": "%s", "since": "%s", "context": null, "generation": %d}'
                 % (status, since, generation))
@@ -473,7 +462,6 @@ class Presence:
         except Exception:
             pass
 
-    # -- read -----------------------------------------------------------------
 
     def _read_safely(self):
         try:

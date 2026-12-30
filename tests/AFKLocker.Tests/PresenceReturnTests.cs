@@ -253,8 +253,8 @@ namespace AFKLocker.Tests
         {
             var data = new byte[20];
             BitConverter.GetBytes(level).CopyTo(data, 0);
-            BitConverter.GetBytes(1).CopyTo(data, 8);            // SessionId
-            BitConverter.GetBytes(sessionState).CopyTo(data, 12); // WTSActive = 0
+            BitConverter.GetBytes(1).CopyTo(data, 8);
+            BitConverter.GetBytes(sessionState).CopyTo(data, 12);
             BitConverter.GetBytes(sessionFlags).CopyTo(data, 16);
             return data;
         }
@@ -272,8 +272,6 @@ namespace AFKLocker.Tests
         [Test("the real lock query never calls the desktop running these tests locked")]
         private static void RealQueryOnThisDesktop()
         {
-            // Read-only. A signed-in desktop is unlocked or, on a service host, unknown,
-            // unless its lock screen is up: these tests also run on a PC left locked.
             int session = Process.GetCurrentProcess().SessionId;
             bool lockScreen = Array.Exists(Process.GetProcessesByName("LogonUI"),
                 delegate(Process p) { return p.SessionId == session; });
@@ -304,7 +302,7 @@ namespace AFKLocker.Tests
                 Assert.Equal(1, rig.Prompt.ShowCount, "offered");
                 Assert.False(rig.Prompt.LastCanDismiss, "closing only minimizes");
 
-                rig.Prompt.Confirm(); // the screens still believe the session is locked
+                rig.Prompt.Confirm();
                 Assert.False(rig.Finished, "no return from a locked session");
                 Assert.Equal(0, rig.Signal.BackCount, "presence unchanged");
             }
@@ -329,14 +327,14 @@ namespace AFKLocker.Tests
         {
             var rig = new Rig(AfkMode.Protected, true);
             var screens = (DisplayBlanker)rig.Session.ScreensForTest;
-            screens.TickForTest(); // Windows reports locked: away is written
+            screens.TickForTest();
             for (int i = 0; i < 200 && !rig.Signal.WroteAway; i++) Thread.Sleep(10);
             if (backWhileLocked || readable == null) MarkBack(rig);
             rig.LockState.Locked = readable;
-            screens.TickForTest(); // still locked a second later
+            screens.TickForTest();
             rig.LockState.Locked = false;
             screens.TickForTest();
-            screens.TickForTest(); // an unlock counts on the second answer: the prompt is offered
+            screens.TickForTest();
             Assert.Equal(1, rig.Prompt.ShowCount, "offered after the unlock");
             return rig;
         }
@@ -344,7 +342,7 @@ namespace AFKLocker.Tests
         [Test("marking yourself back in the other product, unlocked, ends protected AFK")]
         private static void ReturnFromTheOtherProduct()
         {
-            using (Rig rig = Unlocked(false)) // changed before the first look a second later
+            using (Rig rig = Unlocked(false))
             {
                 MarkBack(rig);
                 rig.Prompt.Second();
@@ -367,9 +365,9 @@ namespace AFKLocker.Tests
             using (var rig = new Rig(AfkMode.Protected, true))
             {
                 var screens = (DisplayBlanker)rig.Session.ScreensForTest;
-                screens.TickForTest(); // Windows reports locked: away is written
+                screens.TickForTest();
                 for (int i = 0; i < 200 && !rig.Signal.WroteAway; i++) Thread.Sleep(10);
-                rig.LockState.Locked = false; // signed in, and Windows is slow to show the window
+                rig.LockState.Locked = false;
                 MarkBack(rig);
                 screens.TickForTest();
                 screens.TickForTest();
@@ -383,7 +381,7 @@ namespace AFKLocker.Tests
         {
             using (Rig rig = Unlocked(false))
             {
-                rig.Signal.BackFails = true; // another writer holds the state
+                rig.Signal.BackFails = true;
                 MarkBack(rig);
                 rig.Prompt.Second();
                 Assert.True(rig.Finished, "the other product already says back: nothing is left to save");
@@ -393,7 +391,7 @@ namespace AFKLocker.Tests
             using (var returned = new EventWaitHandle(false, EventResetMode.ManualReset, rig.EventName))
             {
                 rig.Signal.BackFails = true;
-                returned.Set(); // the button of another AFKLocker session
+                returned.Set();
                 rig.Prompt.Second();
                 rig.Prompt.Second();
                 Assert.Equal(1, rig.Signal.BackCount, "only the user tries again");
@@ -417,7 +415,7 @@ namespace AFKLocker.Tests
         [Test("a return recorded while locked never ends protected AFK, before or after the unlock")]
         private static void LockedReturnEndsNothing()
         {
-            using (Rig rig = Unlocked(true)) // changed before anyone signed in
+            using (Rig rig = Unlocked(true))
             {
                 rig.Prompt.Second();
                 rig.Prompt.Second();
@@ -425,7 +423,7 @@ namespace AFKLocker.Tests
             }
             using (Rig rig = Unlocked(false))
             {
-                rig.Prompt.Second(); // away, seen unlocked
+                rig.Prompt.Second();
                 rig.LockState.Locked = true;
                 MarkBack(rig);
                 rig.Prompt.Second();
@@ -451,7 +449,7 @@ namespace AFKLocker.Tests
                     var screens = (DisplayBlanker)rig.Session.ScreensForTest;
                     Action looks = delegate
                     {
-                        for (int i = random.Next(4); i > 0; i--) // none at all: the program is stalled
+                        for (int i = random.Next(4); i > 0; i--)
                         {
                             log += " look";
                             if (rig.Prompt.ShowCount > 0 && random.Next(2) == 0) rig.Prompt.Second();
@@ -474,7 +472,7 @@ namespace AFKLocker.Tests
                                 if (!locked) break;
                                 log += " back-while-locked";
                                 MarkBack(rig);
-                                screens.TickForTest(); // a locked session is looked at again before anyone signs in
+                                screens.TickForTest();
                                 break;
                             default:
                                 log += " away";
@@ -519,7 +517,7 @@ namespace AFKLocker.Tests
             {
                 rig.LockState.Locked = true;
                 MarkBack(rig);
-                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest(); // the window took no look meanwhile
+                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest();
                 rig.LockState.Locked = false;
                 rig.Prompt.Second();
                 Assert.False(rig.Finished, "the change was made behind the lock screen");
@@ -548,10 +546,10 @@ namespace AFKLocker.Tests
             using (var rig = new Rig(AfkMode.Standard, true))
             {
                 rig.ConfirmLockAndWaitForAway();
-                MarkBack(rig); // from a phone, say
-                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest(); // still locked
+                MarkBack(rig);
+                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest();
                 rig.LockState.Locked = false;
-                rig.Session.OnScreensFinishedForTest(); // AFK is over: only the presence is left to ask about
+                rig.Session.OnScreensFinishedForTest();
                 Assert.True(rig.Finished, "nothing to ask");
             }
         }
@@ -566,7 +564,7 @@ namespace AFKLocker.Tests
             }
             using (var rig = new Rig(AfkMode.Protected, true))
             {
-                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest(); // Windows reports locked
+                ((DisplayBlanker)rig.Session.ScreensForTest).TickForTest();
                 rig.Session.OnReturnOffered();
                 Assert.True(rig.Prompt.LastMessage.StartsWith(
                     AfkSession.ProtectedMessage + "\r\n\r\nAway for less than a minute.\r\n"), rig.Prompt.LastMessage);
@@ -638,14 +636,13 @@ namespace AFKLocker.Tests
                 windows.OnBatteryPercent(5);
                 Assert.Equal((uint)LidAction.Sleep, rig.Power.Get(PowerSettings.LidCloseDc), "released when low");
 
-                // A change the user makes while the hold is released is theirs.
                 rig.Power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Hibernate);
 
                 windows.OnPowerSource(0);
                 Assert.Equal((uint)LidAction.DoNothing, rig.Power.Get(PowerSettings.LidCloseDc), "held again, DC");
                 Assert.Equal((uint)LidAction.DoNothing, rig.Power.Get(PowerSettings.LidCloseAc), "held again, AC");
 
-                windows.OnPowerSource(1); // unplugged again, still low
+                windows.OnPowerSource(1);
                 Assert.Equal((uint)LidAction.Sleep, rig.Power.Get(PowerSettings.LidCloseDc), "released again");
                 windows.OnPowerSource(0);
             }
@@ -665,7 +662,7 @@ namespace AFKLocker.Tests
                 IDisplayEventSink windows = rig.Session.ScreensForTest;
                 windows.OnPowerSource(1);
                 windows.OnBatteryPercent(5);
-                rig.SignIn.Unregister(); // an overlapping session ended with nothing left to restore
+                rig.SignIn.Unregister();
 
                 windows.OnPowerSource(0);
                 Assert.True(rig.SignIn.IsRegistered, "a crash from here on is repaired at sign-in");

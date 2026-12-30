@@ -1,7 +1,7 @@
 """What GNOME and KDE Plasma change: the second hold, the lid, and `back` from outside the desktop."""
 import unittest
 
-from fakes import Clock, Proc, Runner, SpyPresence, fake_system, hint, linux_env, run_cli  # first: it sets sys.path
+from fakes import Clock, Proc, Runner, SpyPresence, fake_system, hint, linux_env, run_cli
 from afklocker.platforms import detect
 
 SYSTEMD = {"/run/systemd/system": ""}
@@ -54,7 +54,7 @@ class GnomeHold(unittest.TestCase):
         self.assertEqual([p.argv[0] for p in procs], ["systemd-inhibit", "gnome-session-inhibit"])
         argv = procs[1].argv
         self.assertEqual(argv[argv.index("--inhibit") + 1], "suspend")
-        self.assertEqual(argv[-1], "4242")  # tied to this process
+        self.assertEqual(argv[-1], "4242")
         self.assertIn("keep-awake: held", out)
         self.assertTrue(all(p.terminated for p in procs))
 
@@ -77,7 +77,7 @@ class GnomeHold(unittest.TestCase):
         code, out, err = keep_awake(system)
         self.assertNotIn("held (", out)
         self.assertIn("may still suspend", err)
-        self.assertTrue(procs[0].terminated)  # the logind hold still ran until the unlock
+        self.assertTrue(procs[0].terminated)
 
     def test_a_refused_logind_hold_gives_the_gnome_one_back(self):
         system, procs = locked_session(ends={"systemd-inhibit": lambda c: Proc(c, exit_code=1)})

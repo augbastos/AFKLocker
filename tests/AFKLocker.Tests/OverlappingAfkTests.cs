@@ -147,7 +147,7 @@ namespace AFKLocker.Tests
             {
                 rig.Unlock(first, second);
                 one.Press();
-                using (AfkSession next = rig.Start(three)) // away again while the second one has not looked yet
+                using (AfkSession next = rig.Start(three))
                 {
                     rig.Unlock(next);
                     three.OneSecond();
@@ -221,11 +221,11 @@ namespace AFKLocker.Tests
             using (var rig = new Rig())
             using (AfkSession first = rig.Start(one, signal, AfkMode.Standard))
             {
-                rig.Unlock(first); // standard AFK is over; its window asks about the presence
+                rig.Unlock(first);
                 Assert.False(first.HasFinished, "asking");
                 using (AfkSession next = rig.Start(two, signal))
                 {
-                    signal.BackAt = DateTime.UtcNow; // from a phone, behind the lock screen
+                    signal.BackAt = DateTime.UtcNow;
                     Thread.Sleep(30);
                     rig.Unlock(next);
                     one.OneSecond();
@@ -321,11 +321,11 @@ namespace AFKLocker.Tests
                 using (AfkSession first = rig.Start(one, signal))
                 {
                     rig.Unlock(first);
-                    one.Press(); // not saved: the window stays
+                    one.Press();
                     Assert.False(first.HasFinished, "still asking");
                     using (AfkSession next = rig.Start(two, signal))
                     {
-                        signal.BackAt = DateTime.UtcNow; // from a phone, behind the lock screen
+                        signal.BackAt = DateTime.UtcNow;
                         Thread.Sleep(30);
                         rig.Unlock(next);
                         if (closed) one.Close();
@@ -347,7 +347,7 @@ namespace AFKLocker.Tests
             power.Set(PowerSettings.LidCloseDc, (uint)LidAction.Sleep);
             try
             {
-                File.WriteAllText(path, new string('\0', 40)); // what a power cut can leave
+                File.WriteAllText(path, new string('\0', 40));
                 using (var mode = new TemporaryPowerMode(power, new NoSleep(), path))
                 {
                     mode.Enter();
@@ -355,7 +355,6 @@ namespace AFKLocker.Tests
                 }
                 Assert.Equal((uint)LidAction.Sleep, power.Get(PowerSettings.LidCloseAc), "and gives it back");
 
-                // The repair at sign-in has nobody else to tell: it says so once, and only once.
                 File.WriteAllText(path, "not a snapshot");
                 var repair = new TemporaryPowerMode(power, new NoSleep(), path);
                 Assert.Throws<PowerConfigurationException>(delegate { repair.Recover(); }, "the loss is reported");
@@ -389,7 +388,6 @@ namespace AFKLocker.Tests
             Thread.Sleep(60);
             TimeSpan passed = AfkClock.Now() - before;
             Assert.True(passed > TimeSpan.Zero && passed < TimeSpan.FromSeconds(30), "it moves forward: " + passed);
-            // Counted from the start of Windows, not read from the calendar.
             Assert.True(Math.Abs((AfkClock.Now() - DateTime.MinValue).TotalMilliseconds - AfkClock.TicksForTest()) < 1000,
                 "milliseconds since Windows started");
         }

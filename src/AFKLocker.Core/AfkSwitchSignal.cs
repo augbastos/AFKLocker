@@ -38,7 +38,6 @@ namespace AFKLocker.Core
         private readonly string _directory;
         private readonly TimeSpan _lockWait;
         private readonly object _sync = new object();
-        // The absence a return ends: the one written here, or the one already there at the lock.
         private bool _wroteAway;
         private long _generationWritten;
         private string _sinceWritten;
@@ -87,13 +86,11 @@ namespace AFKLocker.Core
         {
             StateRead state = ReadStateSafely();
             DateTimeOffset since;
-            // "since" only moves when the status does, so here it is the moment of the return.
             return state.Kind == StateKind.Valid && state.Status == "available"
                 && DateTimeOffset.TryParse(state.Since, CultureInfo.InvariantCulture, DateTimeStyles.None, out since)
                 ? since.UtcDateTime : (DateTime?)null;
         }
 
-        // ------------------------------------------------------------ folder --
 
         /// <summary>The folder the spec's "The state directory" picks, or null when none is usable.</summary>
         public static string ResolveStateDirectory(Func<string, string> environment)
@@ -102,7 +99,6 @@ namespace AFKLocker.Core
             if (!string.IsNullOrEmpty(explicitDir))
             {
                 string trimmed = explicitDir.TrimEnd('/', '\\');
-                // A root or a bare drive trims to nothing or to "C:".
                 if (trimmed.Length == 0 || !IsAbsolute(trimmed) || IsBareDrive(trimmed)) return null;
                 return trimmed;
             }
@@ -137,7 +133,6 @@ namespace AFKLocker.Core
             return trimmed + separator + ".afkswitch";
         }
 
-        // ------------------------------------------------------------ public --
 
         public PresenceSignalResult Away()
         {
@@ -174,7 +169,6 @@ namespace AFKLocker.Core
             return new PresenceSignalResult(outcome, detail);
         }
 
-        // -------------------------------------------------------------- flow --
 
         private PresenceSignalResult AwayCore()
         {
@@ -196,7 +190,6 @@ namespace AFKLocker.Core
                         if (state.Status == "afk")
                         {
                             FollowDisk(token);
-                            // Whoever marked it, "I'm back" ends the absence the PC was locked with.
                             Claim(state.Generation, state.Since, state.Context);
                             return Result(PresenceSignalOutcome.Unchanged, "an absence is already recorded; left as it is");
                         }
@@ -240,13 +233,11 @@ namespace AFKLocker.Core
 
             string token;
             PresenceSignalResult lockFailure = TakeLock(out token);
-            // A busy folder is transient: keep the claim so the caller can try again.
             if (lockFailure != null) return lockFailure;
 
             try
             {
                 StateRead state = ReadState();
-                // As transient as a busy folder: nothing says the absence is not ours.
                 if (state.Kind == StateKind.Unreadable)
                     return Result(PresenceSignalOutcome.Failed, "the AFKSwitch state file could not be read");
                 // since as well: generations start again when the file is deleted or repaired.
@@ -268,7 +259,6 @@ namespace AFKLocker.Core
             }
         }
 
-        // -------------------------------------------------------------- lock --
 
         private PresenceSignalResult TakeLock(out string token)
         {
@@ -306,7 +296,6 @@ namespace AFKLocker.Core
                         return Result(PresenceSignalOutcome.Failed, "the AFKSwitch folder cannot be written");
                 }
 
-                // shortcut: never breaks a dead lock (the Switch's own writers do); upgrade if users report AFKLocker giving up
                 if (total.Elapsed >= _lockWait)
                     return Result(PresenceSignalOutcome.Failed, "another presence change is in progress");
                 Thread.Sleep(50);
@@ -353,7 +342,6 @@ namespace AFKLocker.Core
             }
         }
 
-        // ------------------------------------------------------------- write --
 
         private static string Now()
         {
@@ -468,7 +456,6 @@ namespace AFKLocker.Core
             }
         }
 
-        // -------------------------------------------------------------- read --
 
         private StateRead ReadStateSafely()
         {
@@ -582,7 +569,6 @@ namespace AFKLocker.Core
 
         private static bool IsValidSince(string text)
         {
-            // yyyy-MM-ddTHH:mm:ss[.f+](Z|+hh:mm|-hh:mm), ASCII digits only.
             int p = 0;
             int year, month, day, hour, minute, second;
             if (!Digits(text, ref p, 4, out year) || !Take(text, ref p, '-')
@@ -642,12 +628,11 @@ namespace AFKLocker.Core
             return true;
         }
 
-        // -------------------------------------------------------------- json --
 
         /// <summary>A value of the flat state object; nested values make the file invalid.</summary>
         private sealed class JsonScalar
         {
-            public char Kind;       // s string, i integer, f other number, b boolean, n null
+            public char Kind;
             public string Text;
             public long Int;
             public bool Overflow;

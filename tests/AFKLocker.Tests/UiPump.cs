@@ -71,7 +71,6 @@ namespace AFKLocker.Tests
                     child.DrawToBitmap(part, new Rectangle(0, 0, child.Width, child.Height));
                     using (Graphics g = Graphics.FromImage(target)) g.DrawImageUnscaled(part, at);
                 }
-                // Containers print their own children when they can; the ones that cannot are drawn here.
                 if (child.Controls.Count > 0 && child is Panel == false && child is FlowLayoutPanel == false)
                     continue;
                 if (child is FlowLayoutPanel || child is Panel) DrawChildren(child, target, at);
