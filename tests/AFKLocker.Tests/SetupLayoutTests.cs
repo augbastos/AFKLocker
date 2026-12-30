@@ -54,7 +54,12 @@ namespace AFKLocker.Tests
                         AssertButtonsReachable(rig, where + ", applied");
                         Assert.Equal(width, rig.Form.Width, where + ": the width never changes");
                         if (area == FullHd)
-                            Assert.False(rig.Form.VerticalScroll.Visible, where + ": no scrolling needed");
+                        {
+                            // Windows caps a window at the size of the real screen, so its own height cannot tell.
+                            rig.Form.AutoScrollPosition = Point.Empty;
+                            int needed = rig.Form.Height - rig.Form.ClientSize.Height + rig.Apply.Bottom;
+                            Assert.True(needed <= area.Height, where + ": no scrolling needed, " + needed);
+                        }
                     }
                 }
             }
