@@ -157,7 +157,7 @@ if ($PreviousSetup) {
 Confirm-That ((Get-Hashes $app $binaries) -eq $newHashes) 'the new binaries are installed'
 
 Write-Host 'Uninstall'
-New-Item $runOnce -ErrorAction SilentlyContinue | Out-Null
+New-Item $run, $runOnce -ErrorAction SilentlyContinue | Out-Null
 Set-ItemProperty $run -Name 'AFKLocker Watcher' -Value "`"$app\AFKLockerWatcher.exe`""
 Set-ItemProperty $runOnce -Name 'AFKLocker recovery' -Value "`"$app\AFKLocker.exe`" --recover"
 Write-Backup 'power-session.txt' 'lid-ac=1'
