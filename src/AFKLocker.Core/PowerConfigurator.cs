@@ -61,6 +61,16 @@ namespace AFKLocker.Core
         /// </summary>
         public static ConfigurationPlan Create(PowerSnapshot snapshot, bool includeBattery)
         {
+            return Create(snapshot, includeBattery, null);
+        }
+
+        /// <summary>
+        /// The same, and with the battery left out it also puts back the battery
+        /// settings the backup says AFKLocker changed. One that no longer has
+        /// AFKLocker's value was changed by the user since, and stays.
+        /// </summary>
+        public static ConfigurationPlan Create(PowerSnapshot snapshot, bool includeBattery, PowerBackup backup)
+        {
             if (snapshot == null) throw new ArgumentNullException("snapshot");
 
             var changes = new List<PlannedChange>();
@@ -71,20 +81,44 @@ namespace AFKLocker.Core
 
             if (includeBattery)
             {
-                AddIfNeeded(changes, snapshot, PowerSettings.LidCloseDc, (uint)LidAction.DoNothing);
-                AddIfNeeded(changes, snapshot, PowerSettings.SleepDc, 0);
-                AddIfNeeded(changes, snapshot, PowerSettings.HibernateDc, 0);
+                foreach (PowerSettingRef setting in BatterySettings)
+                    AddIfNeeded(changes, snapshot, setting, KeepRunning);
+            }
+            else if (backup != null)
+            {
+                foreach (PowerSettingRef setting in BatterySettings)
+                {
+                    uint original;
+                    if (snapshot[setting].Is(KeepRunning) && backup.TryGet(setting.Key, out original))
+                        AddIfNeeded(changes, snapshot, setting, original);
+                }
             }
 
             return new ConfigurationPlan(snapshot.Scheme, includeBattery, changes);
+        }
+
+        /// <summary>"Do nothing" for the lid and "Never" for the timeouts are the same number.</summary>
+        private const uint KeepRunning = 0;
+
+        private static readonly PowerSettingRef[] BatterySettings =
+        {
+            PowerSettings.LidCloseDc, PowerSettings.SleepDc, PowerSettings.HibernateDc
+        };
+
+        /// <summary>True when every battery setting this machine has already keeps it running.</summary>
+        public static bool KeepsRunningOnBattery(PowerSnapshot snapshot)
+        {
+            if (snapshot == null) throw new ArgumentNullException("snapshot");
+            List<PowerSettingRef> present = BatterySettings.Where(s => snapshot[s].IsPresent).ToList();
+            return present.Count > 0 && present.All(s => snapshot[s].Is(KeepRunning));
         }
 
         private static void AddIfNeeded(ICollection<PlannedChange> changes, PowerSnapshot snapshot,
             PowerSettingRef setting, uint desired)
         {
             SettingValue current = snapshot[setting];
-            if (!current.IsPresent) return;      // not available on this machine
-            if (current.Value == desired) return; // already correct
+            if (!current.IsPresent) return;
+            if (current.Value == desired) return;
             changes.Add(new PlannedChange(setting, current.Value, desired));
         }
     }
@@ -237,14 +271,7 @@ namespace AFKLocker.Core
                         string.Format("{0} could not be changed: {1}",
                             change.Setting.DisplayName, ex.Message));
 
-                    // Access denied is not a defect, it is a prompt to elevate,
-                    // and Setup already has a path for it. Rethrowing keeps that
-                    // path working - but only after unwinding, so elevation
-                    // never restarts from a half-configured machine.
-                    // Rethrow only when there is nothing left to tell. If the
-                    // rollback could not put everything back, the user needs to
-                    // hear what is still changed more than Setup needs to offer
-                    // elevation - and rethrowing would discard exactly that.
+                    // Unwind before rethrowing: elevation must never restart from a half-configured machine.
                     if (IsAccessDenied(ex) && unwound.IsClean) throw;
 
                     return unwound;
@@ -259,33 +286,27 @@ namespace AFKLocker.Core
                 }
                 catch (Exception ex)
                 {
-                    // The values were written but never activated. Leaving them
-                    // is the worst of both worlds: not in effect, yet different
-                    // from what the user had.
                     ApplyResult unwound = RollBack(plan, applied, skipped, backup,
                         "The settings were written but Windows would not activate them: " + ex.Message);
 
-                    // Rethrow only when there is nothing left to tell. If the
-                    // rollback could not put everything back, the user needs to
-                    // hear what is still changed more than Setup needs to offer
-                    // elevation - and rethrowing would discard exactly that.
                     if (IsAccessDenied(ex) && unwound.IsClean) throw;
 
                     return unwound;
                 }
             }
 
-            // Re-save so a setting that turned out to be missing is not left in
-            // the backup, which would make restore report work it did not do.
-            //
-            // Deliberately not a reason to roll back, and deliberately not
-            // allowed to escape. The settings are applied and working, and the
-            // backup written before the first write is still on disk - this save
-            // only tidies it. Undoing a good configuration because a tidy-up
-            // failed would be the worse outcome by far.
+            // Not a reason to roll back: the settings work, and the first backup is still on disk.
+            foreach (PlannedChange change in applied)
+            {
+                uint original;
+                if (backup.TryGet(change.Setting.Key, out original) && original == change.DesiredValue)
+                    backup.Remove(change.Setting.Key);
+            }
+
             try
             {
-                _backups.Save(backup);
+                if (backup.Count > 0) _backups.Save(backup);
+                else _backups.Delete(plan.Scheme);
             }
             catch (Exception ex)
             {
@@ -321,8 +342,6 @@ namespace AFKLocker.Core
                 }
                 catch (Exception ex)
                 {
-                    // A rollback that itself fails is exactly the state a user
-                    // needs told, rather than a clean-looking failure message.
                     residue.Add(string.Format("{0} is still set to {1}: {2}",
                         change.Setting.DisplayName, change.DesiredValue, ex.Message));
                 }
@@ -340,8 +359,7 @@ namespace AFKLocker.Core
                 }
             }
 
-            // Kept deliberately. This is the only record of the original values,
-            // and it is needed most in exactly the case that just happened.
+            // Kept on purpose: this is the only record of the original values.
             try
             {
                 _backups.Save(backup);
@@ -409,8 +427,7 @@ namespace AFKLocker.Core
                 }
             }
 
-            // Only the active plan needs re-activating to pick up the written
-            // values; activating an inactive one would switch the user's plan.
+            // Activating an inactive plan would switch the user's plan.
             if (restored > 0 && backup.Scheme == _power.GetActiveScheme())
                 _power.ApplyScheme(backup.Scheme);
 

@@ -8,8 +8,20 @@ body:
         Thanks for taking the time. The diagnostics bundle is the single most useful thing you can
         attach - it answers most of the questions below on its own.
 
-        **AFKLocker Setup → Diagnostics → Run self-test → Export diagnostics.** Nothing is sent
-        anywhere; you get a file, and you can read it before deciding to attach it.
+        Windows: **AFKLocker Setup → Diagnostics → Run self-test → Export diagnostics.**
+        Linux and macOS: run `python3 -B -I afklocker doctor --json` in the `portable` folder.
+        Nothing is sent anywhere; you can read the result before deciding to attach it.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Which system?
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
 
   - type: textarea
     id: what-happened
@@ -23,61 +35,67 @@ body:
     id: expected
     attributes:
       label: What did you expect?
-      placeholder: Windows should have locked when I shut the laptop.
+      placeholder: The computer should have locked when I shut the laptop.
     validations:
       required: true
 
   - type: dropdown
     id: mode
     attributes:
-      label: Which lock mode?
+      label: How did you lock, and with what switched on?
+      description: Windows only. Pick all that apply.
+      multiple: true
       options:
         - Manual (double-click AFKLocker)
+        - Hotkey
+        - Tray icon
         - Automatic (lock when the lid closes)
+        - Protected AFK
         - Not sure
     validations:
-      required: true
+      required: false
 
   - type: dropdown
     id: lid-test
     attributes:
       label: Did "Test lid detection" pass?
-      description: In Diagnostics. It never locks your session - it only listens.
+      description: Windows only, in Diagnostics. It never locks your session - it only listens.
       options:
         - Passed - close and open were both detected
         - Partly - only one of them was detected
         - Failed - no lid events at all
         - Did not run it
     validations:
-      required: true
+      required: false
 
   - type: input
     id: version
     attributes:
       label: AFKLocker version
-      placeholder: "0.3.0"
+      placeholder: "0.8.0"
     validations:
       required: true
 
   - type: input
     id: windows
     attributes:
-      label: Windows version
-      description: Settings → System → About, or the first line of the diagnostics summary.
-      placeholder: Windows 11, build 26100
+      label: Operating system version
+      description: On Windows, Settings → System → About, or the first line of the diagnostics summary.
+      placeholder: Windows 11 build 26100, Ubuntu 24.04 with GNOME, macOS 15
     validations:
       required: false
 
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics bundle
+      label: Diagnostics
       description: |
-        Drag the `AFKLocker-Diagnostics-*.zip` into this box to attach it, or paste the summary.
+        Windows: drag the `AFKLocker-Diagnostics-*.zip` into this box to attach it, or paste the
+        summary. Linux and macOS: paste the output of `doctor --json`.
 
-        It contains technical information about Windows, power management and AFKLocker. It does
+        The bundle contains technical information about Windows, power management and AFKLocker. It does
         not intentionally include your name, username, files or network information, and paths are
         replaced with placeholders such as `%LOCALAPPDATA%`.
-      placeholder: Attach the zip here, or paste the summary text.
+      placeholder: Attach the zip here, or paste the text.
     validations:
       required: false

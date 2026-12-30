@@ -39,6 +39,68 @@ namespace AFKLocker.Core
         }
     }
 
+    /// <summary>Whether the interactive session is locked right now.</summary>
+    public interface ISessionLockState
+    {
+        /// <summary>True locked, false unlocked, null when Windows will not say.</summary>
+        bool? IsLocked();
+    }
+
+    /// <summary>
+    /// Asks Terminal Services for this session's lock flag
+    /// (WTSSessionInfoEx, WTSINFOEX_LEVEL1.SessionFlags). Supported from
+    /// Windows 10 on, where the flag is no longer inverted as on Windows 7.
+    /// </summary>
+    public sealed class WindowsSessionLockState : ISessionLockState
+    {
+        private const int WTSSessionInfoEx = 25;
+        private const int WTS_SESSIONSTATE_LOCK = 0;
+        private const int WTS_SESSIONSTATE_UNLOCK = 1;
+        // WTSINFOEXW on x64 has 4 bytes of padding after Level: state at 12, flags at 16.
+        private const int SessionFlagsOffset = 16;
+        private static readonly IntPtr CurrentServer = IntPtr.Zero;
+        private const int CurrentSession = -1;
+
+        [DllImport("wtsapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool WTSQuerySessionInformationW(IntPtr server, int sessionId,
+            int infoClass, out IntPtr buffer, out int bytesReturned);
+
+        [DllImport("wtsapi32.dll")]
+        private static extern void WTSFreeMemory(IntPtr memory);
+
+        public bool? IsLocked()
+        {
+            IntPtr buffer;
+            int bytes;
+            if (!WTSQuerySessionInformationW(CurrentServer, CurrentSession, WTSSessionInfoEx,
+                    out buffer, out bytes))
+                return null;
+            try
+            {
+                if (bytes < SessionFlagsOffset + 4) return null;
+                var data = new byte[SessionFlagsOffset + 4];
+                Marshal.Copy(buffer, data, 0, data.Length);
+                return FromBuffer(data);
+            }
+            finally
+            {
+                WTSFreeMemory(buffer);
+            }
+        }
+
+        /// <summary>Reads the lock flag out of a WTSINFOEXW buffer; null when it cannot tell.</summary>
+        internal static bool? FromBuffer(byte[] data)
+        {
+            if (data == null || data.Length < SessionFlagsOffset + 4) return null;
+            if (BitConverter.ToInt32(data, 0) != 1) return null;
+            int flags = BitConverter.ToInt32(data, SessionFlagsOffset);
+            if (flags == WTS_SESSIONSTATE_LOCK) return true;
+            if (flags == WTS_SESSIONSTATE_UNLOCK) return false;
+            return null;
+        }
+    }
+
     /// <summary>
     /// Turns the display off without suspending the system.
     ///

@@ -9,7 +9,7 @@ namespace AFKLocker.Tests
 {
     internal static class CiWorkflowTests
     {
-        private static string Root
+        internal static string Root
         {
             get
             {
@@ -21,7 +21,7 @@ namespace AFKLocker.Tests
             }
         }
 
-        private static string Read(string path)
+        internal static string Read(string path)
         {
             return File.ReadAllText(Path.Combine(Root, path)).Replace("\r\n", "\n");
         }
@@ -42,7 +42,7 @@ namespace AFKLocker.Tests
             Assert.Equal("ci.yml,dependabot-automerge.yml,release.yml",
                 string.Join(",", Directory.GetFiles(Path.Combine(Root, ".github/workflows"), "*.yml")
                     .Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal)), "only the old safety workflow moves");
-            Assert.Equal("Safety,Build,Owner approval,CI passed", string.Join(",", Regex.Matches(workflow, @"^    name: (.+)$",
+            Assert.Equal("Safety,Build,Installer cycle,Portable companion (${{ matrix.name }}),Owner approval,CI passed", string.Join(",", Regex.Matches(workflow, @"^    name: (.+)$",
                 RegexOptions.Multiline).Cast<Match>().Select(match => match.Groups[1].Value)), "stable check names");
             Assert.True(workflow.Contains("  push:\n    branches: [main]"), "main pushes");
             Assert.True(workflow.Contains("  pull_request:\n    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review]"), "PR triggers retained");
@@ -56,16 +56,25 @@ namespace AFKLocker.Tests
                 Assert.True(Regex.IsMatch(action.Value, @"uses: actions/[\w-]+@[0-9a-f]{40} +# v[\d.]+$"), "immutable action: " + action.Value);
 
             string build = Job(workflow, "build");
-            Assert.True(build.Contains("runs-on: windows-latest\n    timeout-minutes: 2"), "Windows and original timeout");
+            Assert.True(build.Contains("runs-on: windows-latest\n    timeout-minutes: 5"), "Windows and bounded timeout");
             Assert.False(build.Contains("    if:"), "build is unconditional");
             Assert.True(build.Contains("run: ./tools/Build.ps1 -Test -Installer -Iscc \"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe\""), "installer build preserved");
             foreach (string step in new[] { "Check versions agree", "Verify icon assets are reproducible", "Upload build output" })
                 Assert.True(build.Contains("name: " + step), "build step preserved: " + step);
+            string installer = Job(workflow, "installer");
+            foreach (string required in new[] {
+                "needs: build\n", "runs-on: windows-latest", "name: afklocker-build",
+                "releases/download/v0.7.0/AFKLocker-0.7.0-setup.exe",
+                "95517afae8028c135c11d58ceb28461abc82d33f9b5d1b550153bc711cf07e95",
+                "./tools/Test-Installer.ps1 -Setup $setup -PreviousSetup $previous" })
+                Assert.True(installer.Contains(required), "installer cycle: " + required);
+            Assert.False(installer.Contains("    if:"), "installer cycle is unconditional");
+            Assert.False(Regex.IsMatch(Read(".github/workflows/release.yml"), @"(-Path|README\.md) portable\b"), "release staging");
             string gate = Job(workflow, "ci-passed");
-            Assert.True(gate.Contains("needs: [safety, build, owner-approval]"), "gate waits for every job");
+            Assert.True(gate.Contains("needs: [safety, build, portable, installer, owner-approval]"), "gate waits for every job");
             Assert.True(gate.Contains("if: always()"), "gate reports failures and cancellations");
             string approval = Job(workflow, "owner-approval");
-            Assert.True(approval.Contains("\n    needs: [safety, build]\n    if: needs.safety.outputs.needs_owner == 'true'\n"),
+            Assert.True(approval.Contains("\n    needs: [safety, build, portable, installer]\n    if: needs.safety.outputs.needs_owner == 'true'\n"),
                 "an owner change waits for the approval once every other job passed");
             Assert.True(approval.Contains("\n    environment:\n      name: owner-approval\n"), "the wait uses the protected environment");
             Assert.True(gate.Contains("timeout-minutes: 1"), "bounded gate");
@@ -114,7 +123,6 @@ namespace AFKLocker.Tests
             File.WriteAllText(path, "#!/usr/bin/env bash\nset -eu\n" + body.Replace("\r\n", "\n"), new UTF8Encoding(false));
         }
 
-        // Runs the real safety.sh against fake curl/tar/gitleaks/git/gh; returns exit code, output and the scan arguments.
         private static string[] RunPolicy(string plantGitleaks, string baseSha, string headSha, string changedFiles)
         {
             string work = Path.Combine(Path.GetTempPath(), "afklocker-safety-" + Guid.NewGuid().ToString("N"));
@@ -200,8 +208,6 @@ namespace AFKLocker.Tests
         [Test("A PR cannot configure its own scanner")]
         private static void PrCannotConfigureItsOwnScanner()
         {
-            // The PR's .gitleaksignore/.gitleaks.toml are gone before gitleaks runs,
-            // and adding or changing them (or .gitattributes) needs the owner.
             string[] run = RunPolicy("plant", new string('a', 40), FakeHead, "docs/test.md");
             Assert.Equal("0", run[0], run[1]);
             Assert.False(run[2].Contains("present"), "planted scanner files are removed before the scan");
@@ -231,18 +237,18 @@ namespace AFKLocker.Tests
             string gate = Job(Read(".github/workflows/ci.yml"), "ci-passed");
             string command = gate.Substring(gate.IndexOf("        run: |\n", StringComparison.Ordinal) + "        run: |\n".Length);
             var test = new StringBuilder("$gate = {\n" + command + "\n}\n");
-            // Execute the workflow's command, rather than a second implementation of its rules.
             test.AppendLine(@"
 $ErrorActionPreference = 'Stop'
 foreach ($eventName in 'pull_request', 'push', 'workflow_dispatch') {
   foreach ($safety in 'success', 'failure', 'skipped', 'cancelled') {
-    foreach ($build in 'success', 'failure', 'skipped', 'cancelled') {
-      $expected = $build -eq 'success' -and ($safety -eq 'success' -or ($safety -eq 'skipped' -and $eventName -eq 'push'))
+    foreach ($pair in 'success/success/success', 'failure/success/success', 'skipped/success/success', 'cancelled/success/success', 'success/failure/success', 'success/skipped/success', 'success/cancelled/success', 'success/success/failure', 'success/success/skipped', 'success/success/cancelled') {
+      $build, $portable, $installer = $pair -split '/'
+      $expected = $pair -eq 'success/success/success' -and ($safety -eq 'success' -or ($safety -eq 'skipped' -and $eventName -eq 'push'))
       $env:EVENT_NAME = $eventName
-      $env:NEEDS_JSON = @{ safety = @{ result = $safety }; build = @{ result = $build } } | ConvertTo-Json -Compress
+      $env:NEEDS_JSON = @{ safety = @{ result = $safety }; build = @{ result = $build }; portable = @{ result = $portable }; installer = @{ result = $installer } } | ConvertTo-Json -Compress
       $passed = $true
       try { & $gate } catch { $passed = $false }
-      if ($passed -ne $expected) { throw ('Unexpected gate result: ' + $eventName + '/' + $safety + '/' + $build) }
+      if ($passed -ne $expected) { throw ('Unexpected gate result: ' + $eventName + '/' + $safety + '/' + $pair) }
     }
   }
 }

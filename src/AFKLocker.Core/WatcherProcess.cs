@@ -150,6 +150,22 @@ namespace AFKLocker.Core
         /// <summary>Exit code the watcher uses when it cannot read its settings.</summary>
         public const int ExitCodeSettingsUnreadable = 6;
 
+        /// <summary>
+        /// Passed by <see cref="Start"/>, where someone is waiting to hear that a
+        /// feature cannot work. The sign-in entry does not pass it.
+        /// </summary>
+        public const string EveryFeatureFlag = "every-feature";
+
+        /// <summary>
+        /// At sign-in, another program holding the key must not also cost the
+        /// lid lock or the tray icon. The helper then runs without signalling
+        /// Ready, which Setup shows and repairs.
+        /// </summary>
+        public static bool MayRunWithoutHotkey(HelperFeatures features, bool everyFeature)
+        {
+            return !everyFeature && (features & ~HelperFeatures.GlobalHotkey) != HelperFeatures.None;
+        }
+
         private static readonly TimeSpan DefaultReadyTimeout = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
@@ -222,9 +238,7 @@ namespace AFKLocker.Core
             }
             catch (Exception)
             {
-                // Unknown is treated as not elevated: refusing to start the
-                // helper because the token could not be read would break the
-                // ordinary case to guard against a rare one.
+                // Unknown counts as not elevated: refusing would break the ordinary case.
                 return false;
             }
         }
@@ -242,9 +256,7 @@ namespace AFKLocker.Core
             {
                 try
                 {
-                    // Open only, never create: creating the helper's own lock for a
-                    // moment could make a helper starting right now think it is
-                    // already running and exit.
+                    // Open only: creating the helper's lock could make a helper starting now think it is already running.
                     Mutex running;
                     if (!Mutex.TryOpenExisting(RunningMutexName, out running)) return false;
                     running.Dispose();
@@ -252,11 +264,7 @@ namespace AFKLocker.Core
                 }
                 catch (UnauthorizedAccessException)
                 {
-                    // Its twin below already guards this. Without the same guard
-                    // here, a throw escapes GetState, then GetStatus - which
-                    // calls it outside its own try - and Setup fails to open at
-                    // all. Something exists that we may not touch, which is
-                    // closer to "running" than to "not".
+                    // Without this guard a throw here keeps Setup from opening at all.
                     return true;
                 }
                 catch (IOException)
@@ -294,7 +302,7 @@ namespace AFKLocker.Core
 
             if (running && ready) return WatcherState.Ready;
             if (running) return WatcherState.Starting;
-            if (ready) return WatcherState.Unhealthy;   // readiness signal outlived its process
+            if (ready) return WatcherState.Unhealthy;
             return WatcherState.NotRunning;
         }
 
@@ -308,15 +316,7 @@ namespace AFKLocker.Core
                 return WatcherStartResult.Failed(WatcherStartFailure.ExecutableMissing,
                     "AFKLockerWatcher.exe was not found at " + watcherPath);
 
-            // Checked before anything else, and deliberately unconditional. A
-            // child process inherits its parent's token, so a helper launched
-            // from an elevated AFKLocker Setup would sit in the session as
-            // administrator - holding a global hotkey registration and locking
-            // the session with rights it has no use for. The only place
-            // elevation is ever needed is writing power settings, and that
-            // happens in Setup itself. This is the one line the helper can be
-            // started from, so refusing here is what makes "never elevated" a
-            // property of the program rather than of its callers.
+            // A child inherits its parent's token: this refusal is what keeps the helper from ever running elevated.
             if (_isElevated())
                 return WatcherStartResult.Failed(WatcherStartFailure.RequiresStandardUser,
                     "The helper was not started: this program is running as administrator, and "
@@ -326,9 +326,7 @@ namespace AFKLocker.Core
             if (GetState() == WatcherState.Ready)
                 return WatcherStartResult.Ok();
 
-            // Create the readiness event before launching, so the watcher opens
-            // this one rather than racing to create it, and reset it so a stale
-            // signal from a previous run cannot be mistaken for this one.
+            // Create and reset the event before launching, or a stale signal counts as this helper's.
             bool createdNew;
             using (var ready = new EventWaitHandle(false, EventResetMode.ManualReset,
                 ReadyEventName, out createdNew))
@@ -341,6 +339,7 @@ namespace AFKLocker.Core
                     process = Process.Start(new ProcessStartInfo
                     {
                         FileName = watcherPath,
+                        Arguments = "--" + EveryFeatureFlag,
                         UseShellExecute = false,
                         CreateNoWindow = true,
                         WorkingDirectory = Path.GetDirectoryName(watcherPath) ?? string.Empty
@@ -380,8 +379,6 @@ namespace AFKLocker.Core
                     if (!process.HasExited)
                         continue;
 
-                    // The process is gone. One more check closes the race where
-                    // it signalled readiness and exited between our two looks.
                     if (ready.WaitOne(0))
                         return WatcherStartResult.Ok();
 
@@ -410,8 +407,6 @@ namespace AFKLocker.Core
 
                     if (exitCode == ExitCodeAlreadyRunning)
                     {
-                        // Another instance owns the slot. That is only good news
-                        // if that instance is actually ready.
                         if (WaitForExistingReady(deadline))
                             return WatcherStartResult.Ok();
 
@@ -450,7 +445,7 @@ namespace AFKLocker.Core
         public bool Stop(TimeSpan timeout)
         {
             if (!IsAnyRunning)
-                return !IsAnyReady;   // a leftover readiness signal is not "stopped"
+                return !IsAnyReady;
 
             try
             {
@@ -459,8 +454,6 @@ namespace AFKLocker.Core
             }
             catch (WaitHandleCannotBeOpenedException)
             {
-                // Nothing is listening. Either it is already going away, or it
-                // never got far enough to create the event.
                 return WaitUntilGone(timeout);
             }
             catch (UnauthorizedAccessException)

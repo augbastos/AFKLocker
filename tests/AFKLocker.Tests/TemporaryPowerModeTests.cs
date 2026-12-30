@@ -103,7 +103,6 @@ namespace AFKLocker.Tests
             stale.RecordOriginal(PowerSettings.LidCloseDc.Key, (uint)LidAction.Hibernate);
             File.WriteAllText(path, stale.Serialize());
 
-            // Simulate the values left behind by a killed AFKLocker process.
             power.Set(PowerSettings.LidCloseAc, (uint)LidAction.DoNothing);
             power.Set(PowerSettings.LidCloseDc, (uint)LidAction.DoNothing);
 
@@ -163,6 +162,44 @@ namespace AFKLocker.Tests
             Assert.Equal((uint)LidAction.Sleep, power.Get(PowerSettings.LidCloseAc), "AC restored");
             Assert.Equal((uint)LidAction.Hibernate, power.Get(PowerSettings.LidCloseDc), "DC restored");
             Assert.False(recovery.HasPendingRestore, "nothing left to recover");
+        }
+
+        [Test("recovery after a killed session keeps a lid action the user changed since")]
+        private static void RecoverKeepsTheUsersChange()
+        {
+            string path = NewSnapshotPath();
+            FakePowerConfiguration power = StockPower();
+            var stale = new PowerBackup { Scheme = power.ActiveScheme, SchemeName = power.SchemeName };
+            stale.RecordOriginal(PowerSettings.LidCloseAc.Key, (uint)LidAction.Sleep);
+            stale.RecordOriginal(PowerSettings.LidCloseDc.Key, (uint)LidAction.Hibernate);
+            File.WriteAllText(path, stale.Serialize());
+            power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown);
+            power.Set(PowerSettings.LidCloseDc, (uint)LidAction.DoNothing);
+
+            new TemporaryPowerMode(power, new FakeExecutionState(), path).Recover();
+
+            Assert.Equal((uint)LidAction.Shutdown, power.Get(PowerSettings.LidCloseAc), "the user's choice");
+            Assert.Equal((uint)LidAction.Hibernate, power.Get(PowerSettings.LidCloseDc), "ours undone");
+            Assert.False(File.Exists(path), "nothing left to recover");
+        }
+
+        [Test("when the owner ends first, the second activation writes no power value afterwards")]
+        private static void SecondActivationNeverWritesAfterTheOwner()
+        {
+            string path = NewSnapshotPath();
+            FakePowerConfiguration power = StockPower();
+            var first = new TemporaryPowerMode(power, new FakeExecutionState(), path);
+            var second = new TemporaryPowerMode(power, new FakeExecutionState(), path);
+            first.Enter();
+            second.Enter();
+            first.Dispose();
+            power.Set(PowerSettings.LidCloseAc, (uint)LidAction.Shutdown);
+            int writes = power.Writes.Count;
+
+            second.Dispose();
+
+            Assert.Equal(writes, power.Writes.Count, "no write");
+            Assert.Equal((uint)LidAction.Shutdown, power.Get(PowerSettings.LidCloseAc), "untouched");
         }
 
         [Test("sign-in recovery leaves a session that is still running alone")]

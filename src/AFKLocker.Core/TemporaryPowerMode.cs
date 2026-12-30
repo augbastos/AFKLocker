@@ -88,11 +88,10 @@ namespace AFKLocker.Core
             AcquireSessionLock();
             try
             {
-                // Only the lock owner writes shared power-plan values. A second
-                // AFKLocker process still holds its own execution request, while
-                // the first process remains responsible for restoring the plan.
+                // Only the lock owner writes the shared power-plan values.
                 if (_ownsPowerValues)
                 {
+                    SetAsideDamagedSnapshot();
                     RestoreStaleSnapshot();
                     Guid scheme = _power.GetActiveScheme();
                     PowerBackup snapshot = CaptureOriginals(scheme);
@@ -197,8 +196,6 @@ namespace AFKLocker.Core
             }
             catch (PowerSettingNotFoundException)
             {
-                // Desktops and a few firmware implementations expose no lid
-                // setting. The execution request still prevents idle sleep.
             }
         }
 
@@ -214,8 +211,29 @@ namespace AFKLocker.Core
             _power.ApplyScheme(snapshot.Scheme);
         }
 
+        /// <summary>True when a snapshot nobody can read was there. It is kept beside the real one.</summary>
+        private bool SetAsideDamagedSnapshot()
+        {
+            if (!File.Exists(_snapshotPath)) return false;
+            try
+            {
+                PowerBackup.Deserialize(File.ReadAllText(_snapshotPath, Encoding.UTF8));
+                return false;
+            }
+            catch (BackupFormatException)
+            {
+                File.Delete(_snapshotPath + ".damaged");
+                File.Move(_snapshotPath, _snapshotPath + ".damaged");
+                return true;
+            }
+        }
+
         private void RestoreStaleSnapshot()
         {
+            if (SetAsideDamagedSnapshot())
+                throw new PowerConfigurationException(
+                    "The saved lid settings were damaged and could not be read. Check in Windows' power "
+                    + "settings what closing the lid does.");
             if (!File.Exists(_snapshotPath)) return;
 
             PowerBackup snapshot = PowerBackup.Deserialize(
@@ -227,6 +245,10 @@ namespace AFKLocker.Core
             {
                 PowerSettingRef setting = PowerSettings.ByKey(entry.Key);
                 if (!IsLidSetting(setting)) continue;
+
+                // Put back only what this session changed and the user has not changed since.
+                if (entry.Value == (uint)LidAction.DoNothing || !StillDoNothing(snapshot.Scheme, setting))
+                    continue;
 
                 try
                 {
@@ -240,8 +262,7 @@ namespace AFKLocker.Core
                 }
             }
 
-            // Re-activate only when this is still the active plan; otherwise
-            // activating it would switch the user's plan back.
+            // Re-activating a plan that is no longer active would switch the user's plan back.
             if (wrote && snapshot.Scheme == _power.GetActiveScheme())
             {
                 try
@@ -260,6 +281,41 @@ namespace AFKLocker.Core
                     string.Join("; ", failures.ToArray()));
 
             File.Delete(_snapshotPath);
+        }
+
+        private bool StillDoNothing(Guid scheme, PowerSettingRef setting)
+        {
+            try
+            {
+                return _power.ReadValue(scheme, setting.Subgroup, setting.Setting, setting.Source)
+                    == (uint)LidAction.DoNothing;
+            }
+            catch (PowerSettingNotFoundException)
+            {
+                return false;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// The active plan's battery "low" level, the point where AFKLocker gives
+        /// power back to Windows so the plan's own battery actions apply.
+        /// </summary>
+        public int ReadLowBatteryPercent(int fallback)
+        {
+            try
+            {
+                PowerSettingRef low = PowerSettings.LowBatteryLevelDc;
+                uint value = _power.ReadValue(_power.GetActiveScheme(), low.Subgroup, low.Setting, low.Source);
+                return value <= 100 ? (int)value : fallback;
+            }
+            catch (Exception)
+            {
+                return fallback;
+            }
         }
 
         private static bool IsLidSetting(PowerSettingRef setting)
@@ -284,14 +340,27 @@ namespace AFKLocker.Core
         public void Dispose()
         {
             if (_disposed) return;
-            _disposed = true;
+            try
+            {
+                Release();
+            }
+            finally
+            {
+                _disposed = true;
+            }
+        }
+
+        /// <summary>
+        /// Gives the power behaviour back to Windows while the session goes on.
+        /// <see cref="Enter"/> takes it again, saving the values it then finds.
+        /// </summary>
+        public void Release()
+        {
+            if (_disposed) return;
 
             Exception restoreError = null;
             try
             {
-                // If this was a secondary activation and the original owner
-                // crashed, the file lock is now available and this process can
-                // recover the snapshot before it exits.
                 if (!_ownsPowerValues) AcquireSessionLock();
                 if (_ownsPowerValues) RestoreStaleSnapshot();
             }

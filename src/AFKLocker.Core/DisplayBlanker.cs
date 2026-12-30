@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -15,26 +16,100 @@ namespace AFKLocker.Core
     public enum BlankAction
     {
         Nothing,
+
+        /// <summary>Ask for display-off now and keep asking for a short burst.</summary>
         TurnOff,
+
+        /// <summary>Ask for display-off once, without starting a burst.</summary>
+        TurnOffOnce,
+
         TurnOn,
-        Stop
+        Stop,
+
+        /// <summary>Protected AFK saw an unlock: offer the "I'm back" button.</summary>
+        ShowReturn,
+
+        /// <summary>
+        /// Protected AFK, unlocked: lock Windows. The lid closed, someone touched
+        /// a PC in remote use, or Windows did not do an earlier lock.
+        /// </summary>
+        Relock,
+
+        /// <summary>The battery reached the plan's low level: give power back to Windows.</summary>
+        ReleasePower,
+
+        /// <summary>Mains power is back after a release: hold the lid and sleep behaviour again.</summary>
+        HoldPower
     }
 
     /// <summary>
-    /// The AFK display state machine. Lid-open is a temporary visible state,
-    /// not the end of AFK mode: opening wakes the displays, and closing again
-    /// darkens every attached display without requiring a second launch.
+    /// The AFK decision core. Pure: no Windows calls and no timers of its own,
+    /// so every rule below runs in tests against a simulated clock.
+    ///
+    /// Lid-open is a temporary visible state, not the end of AFK. Relights are
+    /// answered with bounded effort: a burst per relight, up to
+    /// <see cref="MaxBursts"/> bursts, then one request per
+    /// <see cref="BackoffInterval"/> until a whole <see cref="BurstWindow"/>
+    /// passes with no relight. Nothing here loops forever.
     /// </summary>
     public sealed class DisplayBlankPolicy
     {
+        public static readonly TimeSpan InputArmDelay = TimeSpan.FromMilliseconds(1500);
+        public static readonly TimeSpan BurstDuration = TimeSpan.FromSeconds(5);
+        public static readonly TimeSpan BurstWindow = TimeSpan.FromMinutes(10);
+        public const int MaxBursts = 6;
+        public static readonly TimeSpan BackoffInterval = TimeSpan.FromSeconds(60);
+
+        /// <summary>Protected AFK: how long input keeps a locked screen lit so someone can sign in.</summary>
+        public static readonly TimeSpan SignInGrace = TimeSpan.FromSeconds(60);
+
+        /// <summary>Protected AFK: how long without input before a lock Windows did not do is asked for again.</summary>
+        public static readonly TimeSpan RelockIdle = TimeSpan.FromMinutes(5);
+
+        /// <summary>How long Windows gets to confirm the first lock before it counts as not done.</summary>
+        public static readonly TimeSpan LockConfirmTimeout = TimeSpan.FromSeconds(30);
+
+        public static readonly TimeSpan GuardLockRetry = TimeSpan.FromSeconds(2);
+
+        public const string LockNotConfirmedReason = "Windows did not lock the session";
+
+        private readonly AfkMode _mode;
+        private readonly Func<DateTime> _clock;
+        private readonly DateTime _startedUtc;
+        private int _bursts;
         private uint _lastInput;
+        private DateTime? _lastInputUtc;
         private bool _lidOpen;
-        private bool _hasInitialLidState;
+        private LidState? _lidReading;
+        private bool _relightPending;
         private bool _stopped;
+        private bool _locked = true;
+        private DateTime _idleSinceUtc;
+        private DateTime? _relockNotBeforeUtc;
+        private DateTime _burstUntilUtc = DateTime.MinValue;
+        private DateTime? _lastSingleUtc;
+        private DateTime? _lastRelitUtc;
+        private bool _powerReleased;
+        private bool _usedRemotely;
+        private DateTime _guardLockNotBeforeUtc = DateTime.MinValue;
 
         public DisplayBlankPolicy(uint inputAtStart)
+            : this(inputAtStart, AfkMode.Standard, AfkClock.Now)
         {
+        }
+
+        public DisplayBlankPolicy(uint inputAtStart, AfkMode mode, Func<DateTime> clock)
+        {
+            if (clock == null) throw new ArgumentNullException("clock");
             _lastInput = inputAtStart;
+            _mode = mode;
+            _clock = clock;
+            _startedUtc = clock();
+        }
+
+        public AfkMode Mode
+        {
+            get { return _mode; }
         }
 
         public bool LidOpen
@@ -47,27 +122,52 @@ namespace AFKLocker.Core
             get { return _stopped; }
         }
 
+        public bool SessionLocked
+        {
+            get { return _locked; }
+        }
+
         public string StopReason { get; private set; }
+
+        public bool GuardsRemoteUse { get; set; }
+
+        public bool GuardUp { get; private set; }
+
+        /// <summary>Until when the current burst keeps asking for display-off.</summary>
+        public DateTime BurstUntilUtc
+        {
+            get { return _burstUntilUtc; }
+        }
+
+        /// <summary>Whether AFKLocker should be holding the screens dark right now.</summary>
+        public bool ShouldBeDark
+        {
+            get { return !_stopped && _locked && !_lidOpen && !InSignInGrace(_clock()); }
+        }
+
+        public bool InputArmed
+        {
+            get { return _clock() - _startedUtc >= InputArmDelay; }
+        }
 
         public BlankAction Begin()
         {
-            return _stopped ? BlankAction.Nothing : BlankAction.TurnOff;
+            return _stopped ? BlankAction.Nothing : StartBurst(_clock());
         }
 
         public BlankAction HandleDisplayState(DisplayState state, bool sessionLocked)
         {
             if (_stopped) return BlankAction.Nothing;
-            if (!sessionLocked) return StopBecause("the session was unlocked");
-            return state == DisplayState.On && !_lidOpen
-                ? BlankAction.TurnOff
-                : BlankAction.Nothing;
+            if (!sessionLocked && _mode == AfkMode.Standard) return StopBecause("the session was unlocked");
+            return state == DisplayState.On && ShouldBeDark ? Relit(_clock()) : BlankAction.Nothing;
         }
 
         /// <summary>
-        /// A changed GetLastInputInfo tick is all AFKLocker learns about input.
-        /// It never receives a key, button, position or character. Input is
-        /// ignored during the short arming window so the mouse-up belonging to
-        /// the activating double-click cannot immediately cancel AFK mode.
+        /// A changed GetLastInputInfo tick says only that there was input, never
+        /// a key, button, position or character. Input during the short arming
+        /// window is the activating click and is ignored. In protected AFK, input
+        /// never ends AFK: it only keeps a locked screen lit for
+        /// <see cref="SignInGrace"/>, and puts off a retry of a failed lock.
         /// </summary>
         public BlankAction HandleInput(uint lastInputTick, bool exitArmed)
         {
@@ -75,39 +175,230 @@ namespace AFKLocker.Core
             if (lastInputTick == _lastInput) return BlankAction.Nothing;
 
             _lastInput = lastInputTick;
-            return exitArmed
-                ? StopBecause("keyboard or mouse input was detected")
-                : BlankAction.Nothing;
+            if (!exitArmed) return BlankAction.Nothing;
+            if (_mode == AfkMode.Standard) return StopBecause("keyboard or mouse input was detected");
+
+            DateTime now = _clock();
+            _lastInputUtc = now;
+            if (now > _idleSinceUtc) _idleSinceUtc = now;
+            return BlankAction.Nothing;
+        }
+
+        public BlankAction HandleInputOrigin(bool fromDevice)
+        {
+            if (!GuardUp) return BlankAction.Nothing;
+            if (!fromDevice)
+            {
+                _usedRemotely = true;
+                return BlankAction.Nothing;
+            }
+            if (!_usedRemotely)
+            {
+                GuardUp = false;
+                return BlankAction.Nothing;
+            }
+
+            DateTime now = _clock();
+            if (now < _guardLockNotBeforeUtc) return BlankAction.Nothing;
+            _guardLockNotBeforeUtc = now + GuardLockRetry;
+            _relockNotBeforeUtc = now + RelockIdle;
+            return BlankAction.Relock;
         }
 
         public BlankAction HandleLid(LidState state)
         {
             if (_stopped) return BlankAction.Nothing;
 
-            // Windows immediately reports the current value when lid
-            // notifications are registered. It is synchronization, not a
-            // transition. In particular, an initial "open" must not undo the
-            // display-off requested by Begin().
-            if (!_hasInitialLidState)
-            {
-                _hasInitialLidState = true;
-                return BlankAction.Nothing;
-            }
+            // The first lid reading is never a transition: an initial "open" must not undo the display-off.
+            if (_lidReading == state) return BlankAction.Nothing;
+            bool first = !_lidReading.HasValue;
+            _lidReading = state;
+            if (first) return BlankAction.Nothing;
 
             _lidOpen = state == LidState.Opened;
-            return _lidOpen ? BlankAction.TurnOn : BlankAction.TurnOff;
+
+            if (!_locked)
+            {
+                if (_lidOpen) return BlankAction.Nothing;
+                _relockNotBeforeUtc = _clock() + RelockIdle;
+                return BlankAction.Relock;
+            }
+
+            if (!_lidOpen) _lastInputUtc = null;
+            return _lidOpen ? BlankAction.TurnOn : StartBurst(_clock());
         }
 
         public BlankAction HandleUnlocked()
         {
-            return _stopped ? BlankAction.Nothing : StopBecause("the session was unlocked");
+            if (_stopped) return BlankAction.Nothing;
+            if (_mode == AfkMode.Standard) return StopBecause("the session was unlocked");
+
+            DateTime now = _clock();
+            bool wasLocked = _locked;
+            _locked = false;
+            _idleSinceUtc = now;
+            if (wasLocked)
+            {
+                GuardUp = GuardsRemoteUse;
+                _usedRemotely = false;
+            }
+            return wasLocked ? BlankAction.ShowReturn : BlankAction.Nothing;
+        }
+
+        /// <summary>
+        /// Windows still reports the session unlocked and never confirmed the
+        /// lock that was asked for. LockWorkStation can be accepted and never
+        /// complete; nothing may then be treated as locked. After
+        /// <see cref="LockConfirmTimeout"/>, standard AFK ends and protected
+        /// AFK carries on as for an unlocked session and tries again when idle.
+        /// </summary>
+        public BlankAction HandleLockNotConfirmed()
+        {
+            if (_stopped || !_locked || _clock() - _startedUtc < LockConfirmTimeout) return BlankAction.Nothing;
+            if (_mode == AfkMode.Standard) return StopBecause(LockNotConfirmedReason);
+            _relockNotBeforeUtc = _clock() + RelockIdle;
+            BlankAction action = HandleUnlocked();
+            GuardUp = false;
+            return action;
+        }
+
+        public BlankAction HandleLocked()
+        {
+            if (_stopped) return BlankAction.Nothing;
+            bool wasUnlocked = !_locked;
+            _locked = true;
+            GuardUp = false;
+            _relockNotBeforeUtc = null;
+            return wasUnlocked && ShouldBeDark ? StartBurst(_clock()) : BlankAction.Nothing;
+        }
+
+        /// <summary>A monitor was added, removed or re-detected.</summary>
+        public BlankAction HandleTopologyChange()
+        {
+            // A re-detected monitor can be lit while Windows still calls the display off.
+            _relightPending = true;
+            return ShouldBeDark ? Relit(_clock()) : BlankAction.Nothing;
+        }
+
+        public BlankAction HandleResume()
+        {
+            return HandleTopologyChange();
+        }
+
+        /// <summary>
+        /// The once-a-second check. Covers what no event reports: a screen that
+        /// is still lit after a burst, a monitor change that had to wait for the
+        /// slow path, and a lock Windows did not do.
+        /// </summary>
+        public BlankAction HandleTick(bool displayMayBeOn)
+        {
+            if (_stopped) return BlankAction.Nothing;
+            DateTime now = _clock();
+
+            if (_mode == AfkMode.Protected && !_locked)
+            {
+                if (now >= _relockNotBeforeUtc && now - _idleSinceUtc >= RelockIdle)
+                {
+                    _relockNotBeforeUtc = now + RelockIdle;
+                    return BlankAction.Relock;
+                }
+                return BlankAction.Nothing;
+            }
+
+            if (!ShouldBeDark || now < _burstUntilUtc) return BlankAction.Nothing;
+            if (displayMayBeOn) return Relit(now);
+            return _relightPending ? SlowRequest(now) : BlankAction.Nothing;
+        }
+
+        public BlankAction HandleBattery(bool onBattery, int percent, int lowPercent)
+        {
+            if (_stopped) return BlankAction.Nothing;
+            if (_powerReleased)
+            {
+                if (onBattery) return BlankAction.Nothing;
+                _powerReleased = false;
+                return BlankAction.HoldPower;
+            }
+            if (!onBattery || percent < 0 || percent > lowPercent) return BlankAction.Nothing;
+            _powerReleased = true;
+            return BlankAction.ReleasePower;
+        }
+
+        /// <summary>The explicit return. Only protected AFK offers one.</summary>
+        public BlankAction HandleReturn()
+        {
+            return _stopped ? BlankAction.Nothing : StopBecause("you came back");
+        }
+
+        private bool InSignInGrace(DateTime now)
+        {
+            return _mode == AfkMode.Protected && _lastInputUtc.HasValue &&
+                now - _lastInputUtc.Value < SignInGrace;
+        }
+
+        private BlankAction StartBurst(DateTime now)
+        {
+            _burstUntilUtc = now + BurstDuration;
+            _relightPending = false;
+            return BlankAction.TurnOff;
+        }
+
+        private BlankAction Relit(DateTime now)
+        {
+            if (now < _burstUntilUtc)
+            {
+                _relightPending = false;
+                return BlankAction.TurnOffOnce;
+            }
+
+            // The budget comes back only after a quiet window, or a monitor that keeps relighting earns endless bursts.
+            if (_lastRelitUtc.HasValue && now - _lastRelitUtc.Value >= BurstWindow) _bursts = 0;
+            _lastRelitUtc = now;
+            if (_bursts < MaxBursts)
+            {
+                _bursts++;
+                return StartBurst(now);
+            }
+
+            return SlowRequest(now);
+        }
+
+        /// <summary>The slow path: at most one request per <see cref="BackoffInterval"/>.</summary>
+        private BlankAction SlowRequest(DateTime now)
+        {
+            if (_lastSingleUtc.HasValue && now - _lastSingleUtc.Value < BackoffInterval) return BlankAction.Nothing;
+            _lastSingleUtc = now;
+            _relightPending = false;
+            return BlankAction.TurnOffOnce;
         }
 
         private BlankAction StopBecause(string reason)
         {
             _stopped = true;
+            GuardUp = false;
             StopReason = reason;
             return BlankAction.Stop;
+        }
+    }
+
+    /// <summary>
+    /// The time AFK decisions are measured in: since Windows started, sleep
+    /// included. The PC's calendar clock can be set back in the middle of an
+    /// absence, and every wait would then last that much longer.
+    /// </summary>
+    internal static class AfkClock
+    {
+        [DllImport("kernel32.dll")]
+        private static extern ulong GetTickCount64();
+
+        public static DateTime Now()
+        {
+            return new DateTime((long)GetTickCount64() * TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        }
+
+        internal static double TicksForTest()
+        {
+            return GetTickCount64();
         }
     }
 
@@ -141,75 +432,124 @@ namespace AFKLocker.Core
     }
 
     /// <summary>
-    /// Keeps all displays dark while AFK mode is armed and the lid is closed.
-    /// A display-on notification is answered immediately. Lid close also starts
-    /// a five-second burst of requests to cover the topology changes Windows
-    /// produces when an external monitor is attached. Opening the lid wakes the
-    /// displays; real keyboard or mouse input ends the mode.
+    /// Runs <see cref="DisplayBlankPolicy"/> against Windows: display, lid,
+    /// power-source, battery, topology and session notifications, one timer
+    /// ticking once a second, and a short 200 ms burst timer after a relight.
     /// </summary>
-    public sealed class DisplayBlanker : IDisposable
+    public sealed class DisplayBlanker : IDisposable, IDisplayEventSink
     {
-        private static readonly TimeSpan InputArmDelay = TimeSpan.FromMilliseconds(1500);
-        private static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(750);
-        private static readonly TimeSpan LidCloseBurstInterval = TimeSpan.FromMilliseconds(200);
-        private static readonly TimeSpan LidCloseBurstDuration = TimeSpan.FromSeconds(5);
-
-        private static readonly Guid GuidConsoleDisplayState =
-            new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
-        private static readonly Guid GuidLidSwitchStateChange =
-            new Guid("BA3E0F4D-B817-4094-A2D1-D56379E6A0F3");
-
-        private const int WM_POWERBROADCAST = 0x0218;
-        private const int PBT_POWERSETTINGCHANGE = 0x8013;
-        private const int DEVICE_NOTIFY_WINDOW_HANDLE = 0x00000000;
-        private const int WS_EX_TOOLWINDOW = 0x00000080;
-        private const int DataLengthOffset = 16;
-        private const int DataOffset = 20;
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr RegisterPowerSettingNotification(IntPtr recipient,
-            ref Guid powerSettingGuid, int flags);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool UnregisterPowerSettingNotification(IntPtr handle);
+        private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan BurstInterval = TimeSpan.FromMilliseconds(200);
 
         private readonly IDisplayController _displays;
         private readonly IUserInputMonitor _input;
+        private readonly AfkMode _mode;
+        private readonly ISessionLocker _locker;
+        private readonly ISessionLockState _lockState;
+        private readonly Func<DateTime> _clock;
+        private readonly int _lowBatteryPercent;
 
         private DisplayBlankPolicy _policy;
-        private NotificationWindow _window;
-        private Timer _poll;
+        private AbsenceSummary _summary;
+        private DisplayNotificationWindow _window;
+        private Timer _tick;
         private Timer _burst;
         private SessionSwitchEventHandler _sessionHandler;
-        private DateTime _startedUtc;
-        private DateTime _burstUntilUtc;
         private DisplayState _lastState = DisplayState.On;
         private bool _stateKnown;
-        private bool _sessionLocked = true;
+        private bool _lockConfirmed;
+        private bool _onBattery;
+        private int _batteryPercent = -1;
         private bool _running;
         private bool _disposed;
+        private bool _guardRunning;
+        private IntPtr _prompt;
 
         public DisplayBlanker(IDisplayController displays, IUserInputMonitor input)
+            : this(displays, input, AfkMode.Standard, null, null, null, -1)
+        {
+        }
+
+        /// <param name="locker">Used only by protected AFK to lock again when idle. May be null.</param>
+        /// <param name="lockState">Reports whether the session is locked. May be null (events only).</param>
+        /// <param name="clock">Null for the real one, <see cref="AfkClock"/>.</param>
+        /// <param name="lowBatteryPercent">Battery level that gives power back to Windows; negative for never.</param>
+        public DisplayBlanker(IDisplayController displays, IUserInputMonitor input, AfkMode mode,
+            ISessionLocker locker, ISessionLockState lockState, Func<DateTime> clock, int lowBatteryPercent)
         {
             if (displays == null) throw new ArgumentNullException("displays");
             if (input == null) throw new ArgumentNullException("input");
             _displays = displays;
             _input = input;
+            _mode = mode;
+            _locker = locker;
+            _lockState = lockState;
+            _clock = clock ?? AfkClock.Now;
+            _lowBatteryPercent = lowBatteryPercent;
         }
 
         public event EventHandler Finished;
+
+        /// <summary>Raised once, the first time Windows reports this session locked.</summary>
+        public event EventHandler LockConfirmed;
+
+        /// <summary>Protected AFK only: the session was unlocked and AFK continues.</summary>
+        public event EventHandler ReturnOffered;
+
+        /// <summary>The battery reached the low level: the caller gives power back to Windows.</summary>
+        public event EventHandler PowerReleaseNeeded;
+
+        /// <summary>Mains power returned after a release: the caller may hold power again.</summary>
+        public event EventHandler PowerHoldNeeded;
+
+        public string StopReason
+        {
+            get { return _policy == null ? null : _policy.StopReason; }
+        }
+
+        /// <summary>Whether Windows has reported this session locked at least once.</summary>
+        internal bool LockSeen
+        {
+            get { return _lockConfirmed; }
+        }
+
+        /// <summary>
+        /// The last moment this session was seen locked; its start until then. In
+        /// wall-clock time, to be compared with a time another program wrote.
+        /// </summary>
+        internal DateTime LastLockedUtc { get; set; }
+
+        internal IRemoteGuard Guard { get; set; }
+
+        internal bool Guarding
+        {
+            get { return _guardRunning; }
+        }
+
+        internal void KeepAboveGuard(IntPtr prompt)
+        {
+            _prompt = prompt;
+            KeepGuardOnTop();
+        }
+
+        /// <summary>What happened so far, for the "I'm back" window.</summary>
+        internal string Summary
+        {
+            get { return _summary.ToString(); }
+        }
 
         public bool Start()
         {
             if (_running) return true;
 
-            _policy = new DisplayBlankPolicy(SafeLastInput());
-            _startedUtc = DateTime.UtcNow;
+            _policy = new DisplayBlankPolicy(SafeLastInput(), _mode, _clock) { GuardsRemoteUse = Guard != null };
+            if (Guard != null) Guard.Input += OnInputOrigin;
+            _summary = new AbsenceSummary(_clock);
             _running = true;
             _stateKnown = false;
+            LastLockedUtc = DateTime.UtcNow;
 
-            _window = new NotificationWindow(this);
+            _window = new DisplayNotificationWindow(this);
             if (!_window.Start())
             {
                 Stop();
@@ -220,38 +560,26 @@ namespace AFKLocker.Core
             {
                 if (e.Reason == SessionSwitchReason.SessionUnlock ||
                     e.Reason == SessionSwitchReason.SessionLogoff)
-                {
-                    _sessionLocked = false;
-                    Apply(_policy.HandleUnlocked());
-                }
+                    OnUnlocked();
                 else if (e.Reason == SessionSwitchReason.SessionLock)
-                {
-                    _sessionLocked = true;
-                }
+                    OnLocked();
             };
             SystemEvents.SessionSwitch += _sessionHandler;
 
-            _poll = new Timer();
-            _poll.Interval = (int)RetryInterval.TotalMilliseconds;
-            _poll.Tick += delegate
-            {
-                if (!_running) return;
-                if (ObserveInput()) return;
-                if (!_policy.LidOpen && (!_stateKnown || _lastState == DisplayState.On))
-                    RequestOff();
-            };
-            _poll.Start();
+            _tick = new Timer();
+            _tick.Interval = (int)TickInterval.TotalMilliseconds;
+            _tick.Tick += delegate { OnTick(); };
+            _tick.Start();
 
             _burst = new Timer();
-            _burst.Interval = (int)LidCloseBurstInterval.TotalMilliseconds;
+            _burst.Interval = (int)BurstInterval.TotalMilliseconds;
             _burst.Tick += delegate
             {
-                if (!_running || _policy.LidOpen || DateTime.UtcNow >= _burstUntilUtc)
+                if (!_running || _clock() >= _policy.BurstUntilUtc || !_policy.ShouldBeDark)
                 {
-                    _burst.Stop();
+                    if (_burst != null) _burst.Stop();
                     return;
                 }
-
                 if (ObserveInput()) return;
                 RequestOff();
             };
@@ -260,10 +588,126 @@ namespace AFKLocker.Core
             return true;
         }
 
+        /// <summary>Protected AFK's explicit return. False while the session is not unlocked.</summary>
+        public bool Return()
+        {
+            if (!_running || _policy.SessionLocked) return false;
+            if (_lockState != null && SafeIsLocked() == true) return false;
+            Apply(_policy.HandleReturn());
+            return true;
+        }
+
+        /// <summary>Test seam: the once-a-second check, run by a test with a simulated clock.</summary>
+        internal void TickForTest()
+        {
+            OnTick();
+        }
+
+        private void OnTick()
+        {
+            if (!_running) return;
+            KeepGuardOnTop();
+            _summary.Tick();
+            ReconcileLockState();
+            // One "unlocked" answer is not acted on yet, but nothing may go dark on it.
+            if (!_running || _unlockedOnce) return;
+            if (ObserveInput()) return;
+            Apply(_policy.HandleTick(!_stateKnown || _lastState == DisplayState.On));
+        }
+
+        private bool _unlockedOnce;
+
+        /// <summary>
+        /// Events can be missed (a lock that completed before we subscribed, or
+        /// the lid path where the helper locked earlier), so the tick asks
+        /// Windows directly. "Unlocked" only counts as an unlock after a lock was
+        /// confirmed: LockWorkStation is asynchronous and the first answer may
+        /// predate it. Unlocks also arrive as events, so this fallback waits for a
+        /// second answer. A lock never confirmed is given up on after a while.
+        /// </summary>
+        private void ReconcileLockState()
+        {
+            if (_lockState == null) return;
+            bool? locked = SafeIsLocked();
+            if (locked ?? _policy.SessionLocked) LastLockedUtc = DateTime.UtcNow;
+            if (locked == true && (!_lockConfirmed || !_policy.SessionLocked)) OnLocked();
+            else if (locked == false && _policy.SessionLocked)
+            {
+                if (!_lockConfirmed) Apply(_policy.HandleLockNotConfirmed());
+                else if (_unlockedOnce) OnUnlocked();
+                else
+                {
+                    _unlockedOnce = true;
+                    return;
+                }
+            }
+            _unlockedOnce = false;
+        }
+
+        private bool? SafeIsLocked()
+        {
+            try
+            {
+                return _lockState.IsLocked();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private void OnLocked()
+        {
+            if (!_running) return;
+            bool first = !_lockConfirmed;
+            _lockConfirmed = true;
+            _summary.Locked();
+            Apply(_policy.HandleLocked());
+            if (first) Raise(LockConfirmed);
+        }
+
+        private void OnUnlocked()
+        {
+            if (!_running) return;
+            _summary.Unlocked();
+            Apply(_policy.HandleUnlocked());
+        }
+
+        private void OnInputOrigin(bool fromDevice)
+        {
+            if (_running) Apply(_policy.HandleInputOrigin(fromDevice));
+        }
+
+        private void SyncGuard()
+        {
+            bool wanted = _running && _policy.GuardUp;
+            if (wanted == _guardRunning) return;
+            _guardRunning = wanted;
+            try
+            {
+                if (wanted) Guard.Start();
+                else Guard.Stop(_prompt);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private void KeepGuardOnTop()
+        {
+            if (!_guardRunning) return;
+            try
+            {
+                Guard.KeepOnTop(_prompt);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         private bool ObserveInput()
         {
-            bool armed = DateTime.UtcNow - _startedUtc >= InputArmDelay;
-            BlankAction action = _policy.HandleInput(SafeLastInput(), armed);
+            BlankAction action = _policy.HandleInput(SafeLastInput(), _policy.InputArmed);
             Apply(action);
             return action == BlankAction.Stop;
         }
@@ -280,28 +724,67 @@ namespace AFKLocker.Core
             }
         }
 
-        private void OnDisplayState(DisplayState state)
+        void IDisplayEventSink.OnDisplayState(DisplayState state)
         {
             if (!_running) return;
             _lastState = state;
             _stateKnown = true;
+            _summary.Display(state);
             if (state == DisplayState.On && ObserveInput()) return;
-            Apply(_policy.HandleDisplayState(state, _sessionLocked));
+            Apply(_policy.HandleDisplayState(state, _policy.SessionLocked));
         }
 
-        private void OnLid(LidState state)
+        void IDisplayEventSink.OnLid(LidState state)
+        {
+            if (_running) Apply(_policy.HandleLid(state));
+        }
+
+        void IDisplayEventSink.OnTopologyChange()
+        {
+            if (_running) Apply(_policy.HandleTopologyChange());
+        }
+
+        void IDisplayEventSink.OnResume()
         {
             if (!_running) return;
-            Apply(_policy.HandleLid(state));
+            _summary.Resumed();
+            Apply(_policy.HandleResume());
+        }
+
+        void IDisplayEventSink.OnPowerSource(int source)
+        {
+            _onBattery = source == 1; // PoDc; PoHot (2, a UPS) is not the laptop battery
+            if (_running) _summary.PowerSource(_onBattery);
+            ApplyBattery();
+        }
+
+        void IDisplayEventSink.OnBatteryPercent(int percent)
+        {
+            _batteryPercent = percent;
+            ApplyBattery();
+        }
+
+        private void ApplyBattery()
+        {
+            if (_running) Apply(_policy.HandleBattery(_onBattery, _batteryPercent, _lowBatteryPercent));
         }
 
         private void Apply(BlankAction action)
         {
+            SyncGuard();
             switch (action)
             {
                 case BlankAction.TurnOff:
                     RequestOff();
-                    StartCloseBurst();
+                    if (_burst != null)
+                    {
+                        _burst.Stop();
+                        _burst.Start();
+                    }
+                    break;
+
+                case BlankAction.TurnOffOnce:
+                    RequestOff();
                     break;
 
                 case BlankAction.TurnOn:
@@ -318,20 +801,47 @@ namespace AFKLocker.Core
                 case BlankAction.Stop:
                     Stop();
                     break;
+
+                case BlankAction.ShowReturn:
+                    if (_burst != null) _burst.Stop();
+                    Raise(ReturnOffered);
+                    break;
+
+                case BlankAction.Relock:
+                    try
+                    {
+                        if (_locker != null) _locker.Lock();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    break;
+
+                case BlankAction.ReleasePower:
+                    Raise(PowerReleaseNeeded);
+                    break;
+
+                case BlankAction.HoldPower:
+                    Raise(PowerHoldNeeded);
+                    break;
             }
         }
 
-        private void StartCloseBurst()
+        private void Raise(EventHandler handler)
         {
-            if (_burst == null || _policy.LidOpen) return;
-            _burstUntilUtc = DateTime.UtcNow + LidCloseBurstDuration;
-            _burst.Stop();
-            _burst.Start();
+            if (handler == null) return;
+            try
+            {
+                handler(this, EventArgs.Empty);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private void RequestOff()
         {
-            if (!_running || _policy.LidOpen) return;
+            if (!_running || !_policy.ShouldBeDark) return;
             try
             {
                 _displays.TurnOff();
@@ -345,7 +855,9 @@ namespace AFKLocker.Core
         {
             if (!_running) return;
             _running = false;
-            DisposeTimer(ref _poll);
+            SyncGuard();
+            if (Guard != null) Guard.Input -= OnInputOrigin;
+            DisposeTimer(ref _tick);
             DisposeTimer(ref _burst);
 
             if (_sessionHandler != null)
@@ -389,7 +901,7 @@ namespace AFKLocker.Core
 
         private void TearDownWindow()
         {
-            NotificationWindow window = _window;
+            DisplayNotificationWindow window = _window;
             _window = null;
             if (window == null) return;
             try
@@ -407,92 +919,6 @@ namespace AFKLocker.Core
             _disposed = true;
             Stop();
             TearDownWindow();
-        }
-
-        private sealed class NotificationWindow : NativeWindow
-        {
-            private readonly DisplayBlanker _owner;
-            private IntPtr _displayRegistration = IntPtr.Zero;
-            private IntPtr _lidRegistration = IntPtr.Zero;
-
-            public NotificationWindow(DisplayBlanker owner)
-            {
-                _owner = owner;
-            }
-
-            public bool Start()
-            {
-                if (Handle == IntPtr.Zero)
-                {
-                    var parameters = new CreateParams
-                    {
-                        Caption = "AFKLocker Display",
-                        X = 0,
-                        Y = 0,
-                        Height = 0,
-                        Width = 0,
-                        Style = 0,
-                        ExStyle = WS_EX_TOOLWINDOW
-                    };
-                    CreateHandle(parameters);
-                }
-
-                Guid display = GuidConsoleDisplayState;
-                _displayRegistration = RegisterPowerSettingNotification(Handle, ref display,
-                    DEVICE_NOTIFY_WINDOW_HANDLE);
-                Guid lid = GuidLidSwitchStateChange;
-                _lidRegistration = RegisterPowerSettingNotification(Handle, ref lid,
-                    DEVICE_NOTIFY_WINDOW_HANDLE);
-                return _displayRegistration != IntPtr.Zero && _lidRegistration != IntPtr.Zero;
-            }
-
-            public void Stop()
-            {
-                if (_displayRegistration != IntPtr.Zero)
-                {
-                    UnregisterPowerSettingNotification(_displayRegistration);
-                    _displayRegistration = IntPtr.Zero;
-                }
-                if (_lidRegistration != IntPtr.Zero)
-                {
-                    UnregisterPowerSettingNotification(_lidRegistration);
-                    _lidRegistration = IntPtr.Zero;
-                }
-                if (Handle != IntPtr.Zero) DestroyHandle();
-            }
-
-            protected override void WndProc(ref Message m)
-            {
-                if (m.Msg == WM_POWERBROADCAST)
-                {
-                    if (m.WParam.ToInt32() == PBT_POWERSETTINGCHANGE)
-                        Dispatch(m.LParam);
-                    m.Result = (IntPtr)1;
-                    return;
-                }
-                base.WndProc(ref m);
-            }
-
-            private void Dispatch(IntPtr lParam)
-            {
-                if (lParam == IntPtr.Zero) return;
-                var setting = (Guid)Marshal.PtrToStructure(lParam, typeof(Guid));
-                int dataLength = Marshal.ReadInt32(lParam, DataLengthOffset);
-                if (dataLength < sizeof(int)) return;
-                int value = Marshal.ReadInt32(lParam, DataOffset);
-
-                if (setting == GuidConsoleDisplayState)
-                {
-                    if (value == (int)DisplayState.Off || value == (int)DisplayState.On ||
-                        value == (int)DisplayState.Dimmed)
-                        _owner.OnDisplayState((DisplayState)value);
-                }
-                else if (setting == GuidLidSwitchStateChange)
-                {
-                    if (value == (int)LidState.Closed || value == (int)LidState.Opened)
-                        _owner.OnLid((LidState)value);
-                }
-            }
         }
     }
 }

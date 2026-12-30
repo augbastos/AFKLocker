@@ -51,7 +51,8 @@ namespace AFKLocker.Setup
 
             var reassurance = new Label
             {
-                Text = "Your session will not be locked. This only listens for the events Windows sends.",
+                Text = "This test only listens. In Automatic mode the running helper will lock the PC "
+                       + "when the lid closes.",
                 ForeColor = Color.FromArgb(94, 94, 94),
                 Location = new Point(16, 52),
                 AutoSize = true,
@@ -104,7 +105,6 @@ namespace AFKLocker.Setup
         {
             UpdateLabels();
 
-            // Both halves seen: there is nothing more to learn from waiting.
             if (_test.SawClose && _test.SawOpen)
             {
                 _instruction.Text = "Lid detection works on this machine.";

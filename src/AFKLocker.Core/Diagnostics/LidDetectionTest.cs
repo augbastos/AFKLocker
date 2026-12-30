@@ -9,9 +9,9 @@ namespace AFKLocker.Core.Diagnostics
     /// read from the system; whether closing this particular lid produces an
     /// event can only be found out by closing it.
     ///
-    /// It never locks anything. The watcher is not involved and no session
-    /// locker is wired up - this listens and nothing more, so a user can run it
-    /// without risking being locked out mid-test.
+    /// It never locks anything itself: no session locker is wired up, it only
+    /// listens. A helper already running in Automatic mode is left alone and will
+    /// lock on the same close, which the windows that start this test say.
     /// </summary>
     public sealed class LidDetectionTest
     {
@@ -19,6 +19,7 @@ namespace AFKLocker.Core.Diagnostics
 
         private bool _started;
         private bool _registered;
+        private LidState? _position;
 
         public LidDetectionTest(ILidEventProvider provider)
         {
@@ -32,7 +33,7 @@ namespace AFKLocker.Core.Diagnostics
         /// <summary>True once a lid-opened event has been seen.</summary>
         public bool SawOpen { get; private set; }
 
-        /// <summary>Number of lid events of any kind.</summary>
+        /// <summary>Number of lid movements. The position reported on registration is not one.</summary>
         public int EventCount { get; private set; }
 
         /// <summary>True when Windows accepted the registration at all.</summary>
@@ -68,12 +69,26 @@ namespace AFKLocker.Core.Diagnostics
 
         private void OnLidStateChanged(object sender, LidStateEventArgs e)
         {
+            LidState? previous = _position;
+            _position = e.State;
+            if (previous == null || previous == e.State) return;
+
             EventCount++;
             if (e.State == LidState.Closed) SawClose = true;
             else SawOpen = true;
 
             EventHandler handler = Progress;
             if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        /// <summary>Writes this result into a report, over whatever it said about the lid before.</summary>
+        public void RecordIn(DiagnosticReport report)
+        {
+            report.Replace(new DiagnosticCheck("Lid detection", "lid.detection", "Physical lid test",
+                Outcome, Detail));
+            report.Fact("lidTest.result", Outcome.ToString());
+            report.Fact("lidTest.sawClose", SawClose);
+            report.Fact("lidTest.sawOpen", SawOpen);
         }
 
         public CheckOutcome Outcome
@@ -83,7 +98,6 @@ namespace AFKLocker.Core.Diagnostics
                 if (!_registered) return CheckOutcome.Fail;
                 if (SawClose && SawOpen) return CheckOutcome.Pass;
                 if (SawClose || SawOpen) return CheckOutcome.Warning;
-                if (EventCount > 0) return CheckOutcome.Warning;
                 return CheckOutcome.Fail;
             }
         }
@@ -107,6 +121,10 @@ namespace AFKLocker.Core.Diagnostics
                 if (SawOpen)
                     return "Only an open event was received. Windows reports this lid, but the "
                            + "close was not seen - try the test again and hold the lid shut a moment.";
+
+                if (_position != null)
+                    return "No lid events arrived: Windows reported the lid's position, but it never "
+                           + "changed. Run the test again, close the lid, wait a moment and open it.";
 
                 return "No lid events arrived. On a laptop this usually means the ACPI Lid device "
                        + "is disabled in Device Manager; on a desktop it is expected.";

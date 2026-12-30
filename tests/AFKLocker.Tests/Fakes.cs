@@ -50,6 +50,9 @@ namespace AFKLocker.Tests
             return new Dictionary<string, uint>(_values, StringComparer.OrdinalIgnoreCase);
         }
 
+        /// <summary>Runs in the middle of putting a value back.</summary>
+        public Action DuringRollback;
+
         public int ApplySchemeCallCount;
         public readonly List<string> Writes = new List<string>();
 
@@ -80,7 +83,7 @@ namespace AFKLocker.Tests
 
         private static string Key(Guid scheme, Guid subgroup, Guid setting, PowerSource source)
         {
-            PowerSettingRef match = PowerSettings.All.FirstOrDefault(s =>
+            PowerSettingRef match = PowerSettings.All.Concat(new[] { PowerSettings.LowBatteryLevelDc }).FirstOrDefault(s =>
                 s.Subgroup == subgroup && s.Setting == setting && s.Source == source);
             if (match == null)
                 throw new InvalidOperationException("Test fake was asked about an unknown setting.");
@@ -89,7 +92,7 @@ namespace AFKLocker.Tests
 
         private static string NameOf(Guid subgroup, Guid setting, PowerSource source)
         {
-            PowerSettingRef match = PowerSettings.All.FirstOrDefault(s =>
+            PowerSettingRef match = PowerSettings.All.Concat(new[] { PowerSettings.LowBatteryLevelDc }).FirstOrDefault(s =>
                 s.Subgroup == subgroup && s.Setting == setting && s.Source == source);
             return match == null ? "unknown" : match.Key;
         }
@@ -126,8 +129,6 @@ namespace AFKLocker.Tests
             if (WriteFailsWithErrorCode != 0)
                 throw new PowerConfigurationException("Fake write failure.", WriteFailsWithErrorCode);
 
-            // A rollback writes the ORIGINAL value back, so "is this a rollback"
-            // is decided by which set the caller armed, not by guessing.
             bool restoring = _applied.Contains(name);
 
             if (!restoring && WritesThatFail.Contains(name))
@@ -139,6 +140,7 @@ namespace AFKLocker.Tests
             Writes.Add(name + "=" + value);
             _values[Key(scheme, subgroup, setting, source)] = value;
 
+            if (restoring && DuringRollback != null) DuringRollback();
             if (restoring) _applied.Remove(name);
             else _applied.Add(name);
         }
@@ -189,7 +191,6 @@ namespace AFKLocker.Tests
         public void Save(PowerBackup backup)
         {
             SaveCount++;
-            // Round-trips through the real serializer so the tests exercise it too.
             _files[backup.Scheme] = backup.Serialize();
         }
 

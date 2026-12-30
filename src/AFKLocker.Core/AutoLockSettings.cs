@@ -26,16 +26,22 @@ namespace AFKLocker.Core
         /// <summary>Whether the helper shows a notification-area icon that locks on click.</summary>
         public bool TrayIconEnabled { get; set; }
 
+        /// <summary>What ends an AFK session. Standard unless the user chose otherwise.</summary>
+        public AfkMode AfkMode { get; set; }
+
+        /// <summary>Whether AFKLocker tells AFKSwitch about a confirmed lock. Off by default.</summary>
+        public bool AfkSwitchSignal { get; set; }
+
+        public bool RemoteGuard { get; set; }
+
         public AutoLockSettings()
         {
-            // Manual with no hotkey is the default and stays the default. A
-            // machine with no settings file - or with a 0.4.x settings file that
-            // predates the hotkey - behaves exactly like AFKLocker 0.1.x: nothing
-            // resident, nothing registered.
             Mode = LockMode.Manual;
             HotkeyEnabled = false;
             Hotkey = HotkeyBinding.Empty;
             TrayIconEnabled = false;
+            AfkMode = AfkMode.Standard;
+            AfkSwitchSignal = false;
         }
 
         /// <summary>A copy, so callers can change one field without touching the stored object.</summary>
@@ -46,7 +52,10 @@ namespace AFKLocker.Core
                 Mode = Mode,
                 HotkeyEnabled = HotkeyEnabled,
                 Hotkey = Hotkey ?? HotkeyBinding.Empty,
-                TrayIconEnabled = TrayIconEnabled
+                TrayIconEnabled = TrayIconEnabled,
+                AfkMode = AfkMode,
+                AfkSwitchSignal = AfkSwitchSignal,
+                RemoteGuard = RemoteGuard
             };
         }
 
@@ -61,8 +70,6 @@ namespace AFKLocker.Core
                 HelperFeatures features = HelperFeatures.None;
                 if (Mode == LockMode.Automatic) features |= HelperFeatures.LidLock;
 
-                // An enabled hotkey with nothing bound asks the helper for
-                // nothing, and must not be the reason a process exists.
                 if (HotkeyEnabled && Hotkey != null && Hotkey.IsUsable)
                     features |= HelperFeatures.GlobalHotkey;
 
@@ -83,6 +90,9 @@ namespace AFKLocker.Core
             text.AppendLine("hotkey-enabled=" + (HotkeyEnabled ? "true" : "false"));
             text.AppendLine("hotkey=" + (Hotkey == null ? string.Empty : Hotkey.Serialize()));
             text.AppendLine("tray-icon-enabled=" + (TrayIconEnabled ? "true" : "false"));
+            text.AppendLine("afk-mode=" + (AfkMode == AfkMode.Protected ? "protected" : "standard"));
+            text.AppendLine("afkswitch-signal=" + (AfkSwitchSignal ? "true" : "false"));
+            text.AppendLine("remote-guard=" + (RemoteGuard ? "true" : "false"));
             return text.ToString();
         }
 
@@ -118,11 +128,18 @@ namespace AFKLocker.Core
                 if (key == "tray-icon-enabled" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
                     settings.TrayIconEnabled = true;
 
+                if (key == "afk-mode" && string.Equals(value, "protected", StringComparison.OrdinalIgnoreCase))
+                    settings.AfkMode = AfkMode.Protected;
+
+                if (key == "afkswitch-signal" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                    settings.AfkSwitchSignal = true;
+
+                if (key == "remote-guard" && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                    settings.RemoteGuard = true;
+
                 if (key == "hotkey")
                 {
                     HotkeyBinding binding;
-                    // A binding that will not parse is left empty rather than
-                    // guessed at. Guessing would bind a key the user never chose.
                     settings.Hotkey = HotkeyBinding.TryParse(value, out binding)
                         ? binding
                         : HotkeyBinding.Empty;

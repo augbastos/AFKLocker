@@ -25,8 +25,7 @@ namespace AFKLocker.Core.Diagnostics
                 string product = ReadCurrentVersion("ProductName");
                 if (string.IsNullOrEmpty(product)) return Environment.OSVersion.VersionString;
 
-                // Windows 11 still reports "Windows 10" in ProductName; the build
-                // number is what actually distinguishes them.
+                // Windows 11 still reports "Windows 10" in ProductName; the build number tells them apart.
                 int build;
                 if (int.TryParse(ReadCurrentVersion("CurrentBuildNumber"), out build) && build >= 22000)
                     product = product.Replace("Windows 10", "Windows 11");
@@ -64,8 +63,6 @@ namespace AFKLocker.Core.Diagnostics
 
         public bool IsElevated
         {
-            // The same "elevated" the rest of the program uses, so the report
-            // cannot disagree with how the helper is started.
             get { return WatcherController.CurrentProcessIsElevated(); }
         }
 
@@ -102,6 +99,11 @@ namespace AFKLocker.Core.Diagnostics
                     return null;
                 }
             }
+        }
+
+        public string RemoteCoverProblem
+        {
+            get { return WindowsRemoteGuard.Problem(); }
         }
 
         private static string ReadCurrentVersion(string valueName)

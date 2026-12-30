@@ -139,8 +139,7 @@ namespace AFKLocker.Core
             if (mode != LockMode.Automatic || snapshot == null)
                 return AutoLockWarning.None;
 
-            // Keyed off the lid setting, like readiness: some firmware reports
-            // LidPresent = false on machines that do have a lid.
+            // Keyed off the lid setting: some firmware reports LidPresent = false on machines that do have a lid.
             if (!snapshot[PowerSettings.LidCloseAc].IsPresent)
                 return AutoLockWarning.NoLidReported;
 
@@ -196,13 +195,14 @@ namespace AFKLocker.Core
             _session = session;
         }
 
+        /// <summary>
+        /// Acts on changes only, which also covers sleep and resume: a reading
+        /// equal to the last one is Windows repeating itself, and a different
+        /// one is a lid that moved, whether or not the PC was awake to see it.
+        /// </summary>
         public AutoLockDecision Handle(LidState state)
         {
-            // Windows delivers the current lid position as soon as the watcher
-            // registers. That is a state, not a transition. Acting on it would
-            // lock the session of someone working on an external monitor with
-            // the laptop docked and shut - which is exactly the setup where
-            // that would be most unwelcome.
+            // The first reading is a state, not a transition: acting on it would lock a docked laptop in use.
             if (!_sawFirstEvent)
             {
                 _sawFirstEvent = true;
@@ -212,8 +212,6 @@ namespace AFKLocker.Core
 
             if (state == LidState.Opened)
             {
-                // Opening the lid must never unlock. Windows stays on the lock
-                // screen and the user signs in normally.
                 _lastState = state;
                 return AutoLockDecision.IgnoredLidOpened;
             }
@@ -228,16 +226,6 @@ namespace AFKLocker.Core
 
             _locker.Lock();
             return AutoLockDecision.Locked;
-        }
-
-        /// <summary>
-        /// Forgets what it has seen, so the next event is treated as an initial
-        /// state again. Used after resume, when the lid position observed
-        /// before suspending may no longer be true.
-        /// </summary>
-        public void Reset()
-        {
-            _sawFirstEvent = false;
         }
     }
 }

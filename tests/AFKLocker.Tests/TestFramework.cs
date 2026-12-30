@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace AFKLocker.Tests
 {
@@ -87,8 +90,59 @@ namespace AFKLocker.Tests
     /// </summary>
     internal static class TestRunner
     {
+        private const uint SEM_FAILCRITICALERRORS = 0x0001;
+        private const uint SEM_NOGPFAULTERRORBOX = 0x0002;
+
+        [DllImport("kernel32.dll")]
+        private static extern uint SetErrorMode(uint mode);
+
+        private static Exception _escaped;
+
+        internal static Exception Run(Action test)
+        {
+            Exception outer = _escaped;
+            _escaped = null;
+            try
+            {
+                test();
+                return _escaped;
+            }
+            catch (Exception ex)
+            {
+                return _escaped ?? ex;
+            }
+            finally
+            {
+                _escaped = outer;
+            }
+        }
+
+        [STAThread]
         public static int Main(string[] args)
         {
+            SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e)
+            {
+                if (_escaped == null)
+                    _escaped = new AssertionException("An exception escaped into the message loop: "
+                        + e.Exception.GetType().Name + ": " + e.Exception.Message);
+            };
+
+            string temp = Path.Combine(Path.GetTempPath(), "afklocker-run-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            Environment.SetEnvironmentVariable("TMP", temp);
+            AppDomain.CurrentDomain.ProcessExit += delegate
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                try { Directory.Delete(temp, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            };
+
             bool verbose = args != null && args.Any(a =>
                 string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase));
 
@@ -104,6 +158,13 @@ namespace AFKLocker.Tests
                 .OrderBy(x => x.Method.DeclaringType.Name, StringComparer.Ordinal)
                 .ThenBy(x => x.Method.Name, StringComparer.Ordinal)
                 .ToList();
+
+            string part = args == null ? null : args.FirstOrDefault(a => a.StartsWith("--part=", StringComparison.Ordinal));
+            if (part != null)
+            {
+                int[] split = part.Substring(7).Split('/').Select(int.Parse).ToArray();
+                tests = tests.Where((x, i) => i % split[1] == split[0] - 1).ToList();
+            }
 
             if (tests.Count == 0)
             {
@@ -125,17 +186,16 @@ namespace AFKLocker.Tests
                     currentGroup = group;
                 }
 
-                try
+                Exception failure = Run((Action)Delegate.CreateDelegate(typeof(Action), test.Method));
+                if (failure == null)
                 {
-                    test.Method.Invoke(null, null);
                     Console.WriteLine("  PASS  " + test.Attribute.Description);
                 }
-                catch (TargetInvocationException wrapped)
+                else
                 {
-                    Exception inner = wrapped.InnerException ?? wrapped;
                     Console.WriteLine("  FAIL  " + test.Attribute.Description);
-                    Console.WriteLine("        " + inner.Message.Replace("\n", "\n        "));
-                    if (verbose) Console.WriteLine(inner.StackTrace);
+                    Console.WriteLine("        " + failure.Message.Replace("\n", "\n        "));
+                    if (verbose) Console.WriteLine(failure.StackTrace);
                     failures.Add(group + "." + test.Method.Name);
                 }
             }
@@ -144,7 +204,7 @@ namespace AFKLocker.Tests
             Console.WriteLine();
             if (failures.Count == 0)
             {
-                Console.WriteLine(string.Format("All tests passed ({0}ms).", stopwatch.ElapsedMilliseconds));
+                Console.WriteLine(string.Format("All {0} tests passed ({1}ms).", tests.Count, stopwatch.ElapsedMilliseconds));
                 return 0;
             }
 

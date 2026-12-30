@@ -29,7 +29,6 @@ namespace AFKLocker.Core
     /// </summary>
     public sealed class LidNotificationWindow : NativeWindow, ILidEventProvider
     {
-        // Documented in "Power Setting GUIDs": the Data member is a DWORD,
         // 0x0 = lid closed, 0x1 = lid opened.
         private static readonly Guid GuidLidSwitchStateChange =
             new Guid("BA3E0F4D-B817-4094-A2D1-D56379E6A0F3");
@@ -37,13 +36,10 @@ namespace AFKLocker.Core
         private const int WM_POWERBROADCAST = 0x0218;
         private const int WM_CLOSE = 0x0010;
         private const int WM_HOTKEY = 0x0312;
-        private const int PBT_APMRESUMEAUTOMATIC = 0x0012;
-        private const int PBT_APMRESUMESUSPEND = 0x0007;
         private const int PBT_POWERSETTINGCHANGE = 0x8013;
         private const int DEVICE_NOTIFY_WINDOW_HANDLE = 0x00000000;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
 
-        // POWERBROADCAST_SETTING: GUID PowerSetting; DWORD DataLength; UCHAR Data[1];
         private const int DataLengthOffset = 16;
         private const int DataOffset = 20;
 
@@ -63,9 +59,6 @@ namespace AFKLocker.Core
         private bool _disposed;
 
         public event EventHandler<LidStateEventArgs> LidStateChanged;
-
-        /// <summary>Raised when the machine resumes, so state can be re-established.</summary>
-        public event EventHandler Resumed;
 
         /// <summary>Raised when Windows asks the window to close.</summary>
         public event EventHandler CloseRequested;
@@ -96,8 +89,8 @@ namespace AFKLocker.Core
                     Y = 0,
                     Height = 0,
                     Width = 0,
-                    Style = 0,                       // no WS_VISIBLE: never shown
-                    ExStyle = WS_EX_TOOLWINDOW       // no taskbar, no Alt+Tab
+                    Style = 0,
+                    ExStyle = WS_EX_TOOLWINDOW
                 };
                 CreateHandle(parameters);
             }
@@ -163,18 +156,13 @@ namespace AFKLocker.Core
 
                 if (eventType == PBT_POWERSETTINGCHANGE)
                     HandlePowerSettingChange(m.LParam);
-                else if (eventType == PBT_APMRESUMESUSPEND || eventType == PBT_APMRESUMEAUTOMATIC)
-                    Raise(Resumed);
 
-                m.Result = (IntPtr)1;   // TRUE
+                m.Result = (IntPtr)1;
                 return;
             }
 
             if (m.Msg == WM_HOTKEY)
             {
-                // The message carries which hotkey fired and which modifiers were
-                // down. Neither is inspected: this process registered exactly one
-                // combination, so anything arriving here is that one.
                 Raise(HotkeyPressed);
                 return;
             }

@@ -9,7 +9,7 @@
 ; Expects the compiled binaries in build\ (run tools\Build.ps1 first).
 
 #define AppName        "AFKLocker"
-#define AppVersion     "0.7.0"
+#define AppVersion     "0.8.0"
 #define AppPublisher   "Augusto Bastos"
 #define AppUrl         "https://github.com/augbastos/AFKLocker"
 #define AppExe         "AFKLocker.exe"
@@ -86,12 +86,33 @@ Root: HKA; Subkey: "Software\Classes\lnkfile\shell\AFKLockerSetup"; ValueType: s
 Root: HKA; Subkey: "Software\Classes\lnkfile\shell\AFKLockerSetup\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#SetupExe}"""
 
 [Run]
+; An upgrade closes the background helper to replace its file, so start it again, on silent installs
+; too. It reads the saved settings and exits at once when none of them needs it.
+Filename: "{app}\{#WatcherExe}"; Flags: nowait runasoriginaluser; Check: HelperMayStart
 ; Opening setup after install is the honest default: AFKLocker is not useful
 ; until Windows is actually configured for closed-lid operation. Installing
 ; never turns automatic locking on - that is a choice made in Setup.
 Filename: "{app}\{#SetupExe}"; Description: "Check this machine's power settings now"; Flags: postinstall nowait skipifsilent
 
 [Code]
+// The helper must never run elevated, and runasoriginaluser cannot drop the rights of an installer
+// that was itself started as administrator. fltmc succeeds only with those rights. With UAC off
+// every process has them, the helper started at sign-in too, so that is no escalation.
+function HelperMayStart: Boolean;
+var
+  ResultCode: Integer;
+  Uac: Cardinal;
+begin
+  Result := True;
+  if not IsAdmin then
+    Exit;
+  if RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'EnableLUA', Uac)
+     and (Uac = 0) then
+    Exit;
+  Result := ExecAsOriginalUser(ExpandConstant('{sys}\fltmc.exe'), '', '', SW_HIDE,
+                               ewWaitUntilTerminated, ResultCode) and (ResultCode <> 0);
+end;
+
 // Uninstalling asks whether to put the power settings back. Some people
 // deliberately keep the machine configured this way and only want the
 // shortcuts gone, so this is a question rather than an automatic revert.
@@ -104,6 +125,8 @@ var
   LightingHelper: String;
   ResultCode: Integer;
   ShouldRestore: Boolean;
+  FindRec: TFindRec;
+  Started: Boolean;
   Cleaned: Boolean;
   Restored: Boolean;
 begin
@@ -121,18 +144,28 @@ begin
   // Both the boolean return and ResultCode are checked. Discarding them meant an
   // uninstall could report success while a sign-in entry survived, pointing into
   // a folder about to be deleted, with no AFKLocker left to remove it.
-  Cleaned := Exec(SetupPath, '--disable-autolock-silent', '', SW_HIDE,
-                  ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+  Started := Exec(SetupPath, '--disable-autolock-silent', '', SW_HIDE,
+                  ewWaitUntilTerminated, ResultCode);
+  Cleaned := Started and (ResultCode = 0);
 
   if not Cleaned then
   begin
     Log('AFKLocker: helper cleanup did not complete (ResultCode ' + IntToStr(ResultCode) + ')');
     if not UninstallSilent then
-      MsgBox('AFKLocker could not finish removing its background helper.' + #13#10 + #13#10 +
-             'A startup entry named "AFKLocker Watcher" may still exist. You can remove it ' +
-             'in Task Manager, under Startup apps.' + #13#10 + #13#10 +
-             'The uninstall will continue.',
-             mbInformation, MB_OK);
+    begin
+      // 2: the startup entry is gone and only the running helper would not stop.
+      if Started and (ResultCode = 2) then
+        MsgBox('AFKLocker''s background helper is still running.' + #13#10 + #13#10 +
+               'Its startup entry was removed, so it will not start again after you sign out.' + #13#10 + #13#10 +
+               'The uninstall will continue.',
+               mbInformation, MB_OK)
+      else
+        MsgBox('AFKLocker could not finish removing its background helper.' + #13#10 + #13#10 +
+               'A startup entry named "AFKLocker Watcher" may still exist. You can remove it ' +
+               'in Task Manager, under Startup apps.' + #13#10 + #13#10 +
+               'The uninstall will continue.',
+               mbInformation, MB_OK);
+    end;
   end;
 
   AppPath := ExpandConstant('{app}\{#AppExe}');
@@ -140,10 +173,17 @@ begin
   begin
     // An AFK session cut short by a crash or restart leaves its temporary lid
     // values for sign-in recovery. Do that recovery now, then remove the sign-in
-    // entry, which would otherwise point at a deleted program.
-    if not UninstallSilent then
+    // entry, which would otherwise point at a deleted program. A silent
+    // uninstall needs it too, with no dialog to wait on.
+    if UninstallSilent then
+      Exec(AppPath, '--recover --quiet', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    else
       Exec(AppPath, '--recover', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\RunOnce', 'AFKLocker recovery');
+    // Kept when the values are still saved: a session that is still open owns them,
+    // and its program file stays on disk while it runs. Ending it puts the lid back;
+    // if the PC restarts first, this entry does.
+    if not FileExists(ExpandConstant('{localappdata}\AFKLocker\power-session.txt')) then
+      RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\RunOnce', 'AFKLocker recovery');
 
     // Keyboard lighting lives outside {app}: a helper in Program Files and two
     // scheduled tasks, all created with administrator approval. Removing them
@@ -174,11 +214,19 @@ begin
   if UninstallSilent then
     ShouldRestore := True
   else
-    ShouldRestore :=
-      MsgBox('Restore the Windows power settings AFKLocker changed?' + #13#10 + #13#10 +
-             'Yes - put the lid close and sleep settings back the way they were.' + #13#10 +
-             'No  - leave this machine configured for closed-lid operation.',
-             mbConfirmation, MB_YESNO) = IDYES;
+  begin
+    // No saved backup means there is nothing to put back, so there is nothing to ask.
+    ShouldRestore := FindFirst(ExpandConstant('{localappdata}\AFKLocker\power-backup-*.txt'), FindRec);
+    if ShouldRestore then
+    begin
+      FindClose(FindRec);
+      ShouldRestore :=
+        MsgBox('Restore the Windows power settings AFKLocker changed?' + #13#10 + #13#10 +
+               'Yes - put the lid close and sleep settings back the way they were.' + #13#10 +
+               'No  - leave this machine configured for closed-lid operation.',
+               mbConfirmation, MB_YESNO) = IDYES;
+    end;
+  end;
 
   if ShouldRestore then
   begin

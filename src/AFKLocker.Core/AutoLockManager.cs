@@ -211,7 +211,6 @@ namespace AFKLocker.Core
         {
             get
             {
-                // The one rule lives in AutoLockSettings; ask it, never copy it.
                 return new AutoLockSettings
                 {
                     Mode = Mode,
@@ -254,9 +253,6 @@ namespace AFKLocker.Core
         {
             get
             {
-                // A hotkey switched on with nothing usable bound is a
-                // contradiction in the settings themselves, before any process
-                // or registry entry is considered.
                 if (HotkeyEnabled && (Hotkey == null || !Hotkey.IsUsable))
                     return "The global hotkey is switched on, but no usable key is bound to it.";
 
@@ -376,8 +372,6 @@ namespace AFKLocker.Core
             }
             catch (Exception)
             {
-                // Manual with no hotkey is the safe reading of unreadable
-                // settings: it asks for nothing resident.
                 settings = new AutoLockSettings();
             }
 
@@ -409,7 +403,6 @@ namespace AFKLocker.Core
             }
         }
 
-        // -------------------------------------------------------------- apply ---
 
         /// <summary>
         /// Moves the machine to the given settings, or leaves it exactly as it
@@ -430,23 +423,14 @@ namespace AFKLocker.Core
         {
             if (desired == null) throw new ArgumentNullException("desired");
 
-            // First, before any state is read or written. Every switch reaches
-            // here, so one check keeps an elevated Setup from changing the
-            // background features at all - including the stand-down path, which
-            // would otherwise let an elevated window switch off features it is
-            // not allowed to switch back on.
+            // First: an elevated Setup must not change the background features, not even switch them off.
             if (RequiresStandardUser)
                 return new AutoLockResult(false, AutoLockFailure.RequiresStandardUser,
                     "AFKLocker Setup is running as administrator, and the background helper must "
                     + "never run elevated. Nothing was changed. Close this window and open "
                     + "AFKLocker Setup normally to change these.", false, null);
 
-            // Checked before anything else, and deliberately before the
-            // stand-down branch below. An unusable key contributes no feature,
-            // so asking for one in manual mode used to look identical to asking
-            // for nothing at all: it stood the machine down, reported success,
-            // and saved a hotkey switched on with a key that could never fire.
-            // Refusing is the only answer that does not lie.
+            // Before the stand-down branch: an unusable key must be refused, not read as nothing to do.
             if (desired.HotkeyEnabled && (desired.Hotkey == null || !desired.Hotkey.IsUsable))
                 return new AutoLockResult(false, AutoLockFailure.HotkeyUnavailable,
                     desired.Hotkey == null || desired.Hotkey.IsEmpty
@@ -460,7 +444,6 @@ namespace AFKLocker.Core
                 return new AutoLockResult(false, AutoLockFailure.WatcherMissing,
                     "AFKLockerWatcher.exe was not found next to this program.", false, null);
 
-            // Undo steps, innermost last; run in reverse on failure.
             var undo = new List<UndoStep>();
 
             AutoLockSettings previousSettings;
@@ -474,18 +457,7 @@ namespace AFKLocker.Core
                     "Could not read the current settings: " + ex.Message, undo);
             }
 
-            // 1. Stop whatever is running first. The helper reads its settings
-            //    once at startup, so a running one is configured for the old
-            //    state and has to be replaced rather than left alone.
-            //
-            //    Its undo runs LAST, by which time step 2's undo has put the old
-            //    settings back - so the helper that comes back is the old one.
-            //    Only an actual process is worth stopping. Unhealthy means a
-            //    readiness signal outlived the process that set it - there is
-            //    nothing to stop, and Stop reports that by returning false.
-            //    Treating it as a failed stop would make a stale signal block
-            //    every configuration change, including the reconciliation that
-            //    exists to clear it.
+            // Stop first: the helper reads its settings only once, at startup.
             WatcherState before = _watcher.GetState();
             bool wasRunning = before == WatcherState.Ready || before == WatcherState.Starting;
             if (wasRunning)
@@ -506,8 +478,6 @@ namespace AFKLocker.Core
                 }));
             }
 
-            // 2. Save the settings, so the helper started below reads the state
-            //    that is being asked for rather than the one being left.
             try
             {
                 _settings.Save(desired);
@@ -519,7 +489,6 @@ namespace AFKLocker.Core
                     "Could not save the settings: " + ex.Message, undo);
             }
 
-            // 3. Autostart, so it comes back at the next sign-in.
             try
             {
                 string previousCommand = _autostart.RegisteredCommand;
@@ -537,8 +506,6 @@ namespace AFKLocker.Core
                     "Could not register the helper to start at sign-in: " + ex.Message, undo);
             }
 
-            // 4. Start it now, and wait until every feature it was asked for is
-            //    genuinely working.
             WatcherStartResult start;
             try
             {
@@ -552,9 +519,6 @@ namespace AFKLocker.Core
 
             if (!start.Success)
             {
-                // Stop reports refusal by returning false, not by throwing. The
-                // undo has to turn that into a failure, or a helper that would
-                // not stop is reported as a clean rollback while still running.
                 undo.Add(new UndoStep("helper process", delegate
                 {
                     if (!_watcher.Stop(StopTimeout))
@@ -580,14 +544,11 @@ namespace AFKLocker.Core
             }
         }
 
-        // ------------------------------------------------------------- enable ---
 
         /// <summary>Switches automatic locking on, leaving the hotkey as it is.</summary>
         public AutoLockResult Enable()
         {
-            AutoLockSettings desired = GetSettings();
-            desired.Mode = LockMode.Automatic;
-            return Apply(desired);
+            return Change(delegate(AutoLockSettings s) { s.Mode = LockMode.Automatic; });
         }
 
         /// <summary>
@@ -597,18 +558,84 @@ namespace AFKLocker.Core
         /// </summary>
         public AutoLockResult SetHotkey(bool enabled, HotkeyBinding binding)
         {
-            AutoLockSettings desired = GetSettings();
-            desired.HotkeyEnabled = enabled;
-            desired.Hotkey = binding ?? HotkeyBinding.Empty;
-            return Apply(desired);
+            return Change(delegate(AutoLockSettings s)
+            {
+                s.HotkeyEnabled = enabled;
+                s.Hotkey = binding ?? HotkeyBinding.Empty;
+            });
         }
 
         /// <summary>Switches the tray icon on or off, leaving everything else as it is.</summary>
         public AutoLockResult SetTrayIcon(bool enabled)
         {
-            AutoLockSettings desired = GetSettings();
-            desired.TrayIconEnabled = enabled;
+            return Change(delegate(AutoLockSettings s) { s.TrayIconEnabled = enabled; });
+        }
+
+        /// <summary>
+        /// Applies one change on top of the saved settings. Strict load, not
+        /// GetSettings: an unreadable file read as the defaults and written back
+        /// would erase the user's other settings.
+        /// </summary>
+        private AutoLockResult Change(Action<AutoLockSettings> change)
+        {
+            AutoLockSettings desired;
+            try
+            {
+                desired = _settings.Load().Clone();
+            }
+            catch (Exception ex)
+            {
+                return new AutoLockResult(false, AutoLockFailure.SettingsWriteFailed,
+                    "The settings could not be read, so nothing was changed: " + ex.Message,
+                    false, null);
+            }
+
+            change(desired);
             return Apply(desired);
+        }
+
+        /// <summary>Chooses what ends an AFK session. Touches only that setting.</summary>
+        public AutoLockResult SetAfkMode(AfkMode mode)
+        {
+            return SaveSingle(delegate(AutoLockSettings s) { s.AfkMode = mode; });
+        }
+
+        /// <summary>Switches the AFKSwitch signal on or off. Touches only that setting.</summary>
+        public AutoLockResult SetAfkSwitchSignal(bool enabled)
+        {
+            return SaveSingle(delegate(AutoLockSettings s) { s.AfkSwitchSignal = enabled; });
+        }
+
+        public AutoLockResult SetRemoteGuard(bool enabled)
+        {
+            return SaveSingle(delegate(AutoLockSettings s) { s.RemoteGuard = enabled; });
+        }
+
+        /// <summary>
+        /// Saves one AFK-session option. No such option needs the helper - AFK
+        /// sessions read the file when they start - so unlike <see cref="Apply"/>
+        /// this never restarts it or touches the sign-in entry.
+        /// </summary>
+        private AutoLockResult SaveSingle(Action<AutoLockSettings> change)
+        {
+            if (RequiresStandardUser)
+                return new AutoLockResult(false, AutoLockFailure.RequiresStandardUser,
+                    "AFKLocker Setup is running as administrator. Nothing was changed. Close this "
+                    + "window and open AFKLocker Setup normally to change this.", false, null);
+
+            try
+            {
+                // Strict load: defaults from an unreadable file, written back, would erase the user's settings.
+                AutoLockSettings desired = _settings.Load().Clone();
+                change(desired);
+                _settings.Save(desired);
+                return AutoLockResult.Ok();
+            }
+            catch (Exception ex)
+            {
+                return new AutoLockResult(false, AutoLockFailure.SettingsWriteFailed,
+                    "Could not save the settings: " + ex.Message, false, null);
+            }
         }
 
         /// <summary>Unwinds the steps that succeeded, then reports what happened.</summary>
@@ -624,9 +651,6 @@ namespace AFKLocker.Core
                 }
                 catch (Exception ex)
                 {
-                    // Rollback itself can fail. Say so rather than claiming a
-                    // clean revert - this is exactly the state a user needs to
-                    // know about.
                     residue.Add(string.Format("could not undo the {0}: {1}", undo[i].Description, ex.Message));
                 }
             }
@@ -652,7 +676,6 @@ namespace AFKLocker.Core
             }
         }
 
-        // ------------------------------------------------------------ disable ---
 
         /// <summary>
         /// Switches automatic locking off, leaving the hotkey as it is.
@@ -662,9 +685,7 @@ namespace AFKLocker.Core
         /// </summary>
         public AutoLockResult Disable()
         {
-            AutoLockSettings desired = GetSettings();
-            desired.Mode = LockMode.Manual;
-            return Apply(desired);
+            return Change(delegate(AutoLockSettings s) { s.Mode = LockMode.Manual; });
         }
 
         /// <summary>
@@ -692,11 +713,7 @@ namespace AFKLocker.Core
                     "Could not save the settings: " + ex.Message, false, residue);
             }
 
-            // A sign-in entry that survived is not a detail. It points at a
-            // helper that will start again tomorrow for features that are now
-            // off - and after an uninstall, at a program that no longer exists,
-            // with nothing left to repair it. Reporting success here put that
-            // outcome behind a residue string every caller ignored.
+            // A sign-in entry that survived is a failure: after an uninstall nothing is left to repair it.
             if (!autostartRemoved)
                 return new AutoLockResult(false, AutoLockFailure.AutostartFailed,
                     "The features are off, but the sign-in entry could not be removed, "
@@ -727,10 +744,6 @@ namespace AFKLocker.Core
             var residue = new List<string>();
             bool stopped = StopWatcher(residue);
 
-            // The uninstaller is the caller that most needs this to be a real
-            // failure rather than residue: {app} is about to be deleted, and an
-            // entry left pointing into it would try to start a program that no
-            // longer exists, forever, with no AFKLocker left to remove it.
             if (!RemoveAutostart(residue))
                 return new AutoLockResult(false, AutoLockFailure.AutostartFailed,
                     "The sign-in entry could not be removed.", false, residue);
@@ -748,8 +761,6 @@ namespace AFKLocker.Core
             {
                 if (_watcher.Stop(StopTimeout)) return true;
 
-                // Stop returns false for two different situations, and saying
-                // the wrong one sends the user looking for the wrong thing.
                 residue.Add(_watcher.GetState() == WatcherState.Unhealthy
                     ? "a stale helper readiness signal is still present"
                     : "a helper process is still running");
@@ -777,7 +788,6 @@ namespace AFKLocker.Core
             }
         }
 
-        // -------------------------------------------------------- reconciling ---
 
         /// <summary>
         /// Brings reality back in line with the saved mode, and reports what it
@@ -794,19 +804,10 @@ namespace AFKLocker.Core
         /// </summary>
         public AutoLockResult Reconcile()
         {
-            // An elevated Setup repairs nothing. It could not start a helper
-            // anyway, and the repair path falls back to switching the features
-            // off when it cannot - so reconciling from here would quietly undo
-            // the user's configuration for no reason other than which window
-            // they happened to open. Leaving the state alone is always
-            // recoverable; the next ordinary Setup run repairs it.
+            // An elevated Setup repairs nothing: the fallback would switch the user's features off.
             if (RequiresStandardUser) return AutoLockResult.Ok();
 
-            // Read strictly, not through GetSettings. Reconciliation is the one
-            // caller that both reads the settings and writes them back, so a
-            // read that quietly became "the defaults" would let it erase the
-            // configuration it was asked to restore. Changing nothing is always
-            // recoverable; a silent teardown is not.
+            // Strict read: defaults from an unreadable file, written back, would erase the user's settings.
             AutoLockSettings stored;
             try
             {
@@ -822,9 +823,6 @@ namespace AFKLocker.Core
             AutoLockStatus status = GetStatus();
             if (status.IsConsistent) return AutoLockResult.Ok();
 
-            // A hotkey switched on with nothing usable bound asks for a helper
-            // that would have nothing to register. Switch the flag off rather
-            // than start a process that cannot do the job it exists for.
             if (stored.HotkeyEnabled && (stored.Hotkey == null || !stored.Hotkey.IsUsable))
                 stored.HotkeyEnabled = false;
 
@@ -833,24 +831,23 @@ namespace AFKLocker.Core
 
             if (!status.WatcherInstalled)
             {
-                // Nothing can be repaired without the helper binary. Switch the
-                // features off but KEEP the chosen key: "bound but not active"
-                // is a state the product deliberately supports and shows, and
-                // erasing somebody's binding because a file went missing would
-                // be a second, unrelated loss.
+                // Keep the chosen key: bound but not active is a supported state.
                 AutoLockResult disabled = StandDown(SwitchedOff(stored));
                 return new AutoLockResult(false, AutoLockFailure.WatcherMissing,
                     "The background features were switched off: the helper program is missing.",
-                    true, disabled.Residue);
+                    false, disabled.Residue);
             }
 
-            // Something is missing. Re-applying the stored settings puts the
-            // settings, the sign-in entry and the process back together - and
-            // rewrites a sign-in entry that pointed somewhere else, which is the
-            // whole reason a wrong entry is now a repairable state instead of an
-            // accepted one.
             AutoLockResult repaired = Apply(stored);
             if (repaired.Success) return repaired;
+
+            AutoLockSettings withoutHotkey = stored.Clone();
+            withoutHotkey.HotkeyEnabled = false;
+            if (repaired.Failure == AutoLockFailure.HotkeyUnavailable
+                && withoutHotkey.RequiredFeatures != HelperFeatures.None
+                && Apply(withoutHotkey).Success)
+                return new AutoLockResult(false, repaired.Failure,
+                    "The hotkey was switched off and everything else works: " + repaired.Message, false, null);
 
             AutoLockResult fallback = StandDown(SwitchedOff(stored));
             var combined = new List<string>(repaired.Residue);
@@ -858,7 +855,7 @@ namespace AFKLocker.Core
 
             return new AutoLockResult(false, repaired.Failure,
                 "The background features could not be restored and have been switched off: "
-                + repaired.Message, true, combined);
+                + repaired.Message, false, combined);
         }
 
         /// <summary>

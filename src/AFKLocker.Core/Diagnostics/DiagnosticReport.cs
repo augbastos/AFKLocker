@@ -68,8 +68,6 @@ namespace AFKLocker.Core.Diagnostics
         public const int SchemaVersion = 1;
 
         private readonly List<DiagnosticCheck> _checks = new List<DiagnosticCheck>();
-        private readonly List<string> _warnings = new List<string>();
-        private readonly List<string> _errors = new List<string>();
         private readonly Dictionary<string, object> _facts =
             new Dictionary<string, object>(StringComparer.Ordinal);
 
@@ -83,12 +81,12 @@ namespace AFKLocker.Core.Diagnostics
 
         public ReadOnlyCollection<string> Warnings
         {
-            get { return new ReadOnlyCollection<string>(_warnings); }
+            get { return Messages(CheckOutcome.Warning); }
         }
 
         public ReadOnlyCollection<string> Errors
         {
-            get { return new ReadOnlyCollection<string>(_errors); }
+            get { return Messages(CheckOutcome.Fail); }
         }
 
         /// <summary>
@@ -105,8 +103,20 @@ namespace AFKLocker.Core.Diagnostics
         public void Add(DiagnosticCheck check)
         {
             _checks.Add(check);
-            if (check.Outcome == CheckOutcome.Warning) _warnings.Add(check.Title + ": " + check.Detail);
-            if (check.Outcome == CheckOutcome.Fail) _errors.Add(check.Title + ": " + check.Detail);
+        }
+
+        /// <summary>Puts a check where the one with the same id is, or adds it at the end.</summary>
+        public void Replace(DiagnosticCheck check)
+        {
+            int index = _checks.FindIndex(c => c.Id == check.Id);
+            if (index < 0) _checks.Add(check);
+            else _checks[index] = check;
+        }
+
+        private ReadOnlyCollection<string> Messages(CheckOutcome outcome)
+        {
+            return _checks.Where(c => c.Outcome == outcome)
+                .Select(c => c.Title + ": " + c.Detail).ToList().AsReadOnly();
         }
 
         public void Add(string section, string id, string title, CheckOutcome outcome, string detail)
@@ -191,8 +201,6 @@ namespace AFKLocker.Core.Diagnostics
             json.Property("generatedUtc", GeneratedUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
             json.Property("overall", Overall.ToString());
 
-            // Facts are emitted as nested objects from their dotted keys, so a
-            // reader gets environment{}, power{}, watcher{} and so on.
             var groups = new List<string>();
             foreach (KeyValuePair<string, object> fact in Facts)
             {
@@ -226,8 +234,8 @@ namespace AFKLocker.Core.Diagnostics
             }
             json.EndArray();
 
-            json.ArrayProperty("warnings", _warnings);
-            json.ArrayProperty("errors", _errors);
+            json.ArrayProperty("warnings", Warnings);
+            json.ArrayProperty("errors", Errors);
             json.EndObject();
             return json.ToString();
         }

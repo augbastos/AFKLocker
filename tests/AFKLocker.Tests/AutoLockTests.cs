@@ -16,7 +16,7 @@ namespace AFKLocker.Tests
             var locker = new FakeSessionLocker();
             var policy = Policy(locker, new FakeSessionState());
 
-            policy.Handle(LidState.Opened);                              // initial state
+            policy.Handle(LidState.Opened);
             AutoLockDecision decision = policy.Handle(LidState.Closed);
 
             Assert.Equal(AutoLockDecision.Locked, decision, "closing locks");
@@ -29,9 +29,6 @@ namespace AFKLocker.Tests
             var locker = new FakeSessionLocker();
             var policy = Policy(locker, new FakeSessionState());
 
-            // A laptop docked shut with an external monitor: the watcher starts
-            // and Windows immediately reports the lid as closed. Locking there
-            // would interrupt someone who is actively working.
             AutoLockDecision decision = policy.Handle(LidState.Closed);
 
             Assert.Equal(AutoLockDecision.IgnoredInitialState, decision, "initial state ignored");
@@ -44,8 +41,8 @@ namespace AFKLocker.Tests
             var locker = new FakeSessionLocker();
             var policy = Policy(locker, new FakeSessionState());
 
-            policy.Handle(LidState.Closed);   // initial, ignored
-            policy.Handle(LidState.Opened);   // user opens it
+            policy.Handle(LidState.Closed);
+            policy.Handle(LidState.Opened);
             AutoLockDecision decision = policy.Handle(LidState.Closed);
 
             Assert.Equal(AutoLockDecision.Locked, decision, "the next real close locks");
@@ -58,7 +55,7 @@ namespace AFKLocker.Tests
             var locker = new FakeSessionLocker();
             var policy = Policy(locker, new FakeSessionState());
 
-            policy.Handle(LidState.Closed);                              // initial
+            policy.Handle(LidState.Closed);
             policy.Handle(LidState.Opened);
             AutoLockDecision decision = policy.Handle(LidState.Opened);
 
@@ -88,7 +85,7 @@ namespace AFKLocker.Tests
             var locker = new FakeSessionLocker();
             var policy = Policy(locker, new FakeSessionState());
 
-            policy.Handle(LidState.Opened);   // initial
+            policy.Handle(LidState.Opened);
             policy.Handle(LidState.Closed);
             policy.Handle(LidState.Opened);
 
@@ -109,24 +106,6 @@ namespace AFKLocker.Tests
             Assert.Equal(0, locker.LockCount, "no redundant lock");
         }
 
-        [Test("After resume the next event is treated as a starting position again")]
-        private static void ResetAfterResume()
-        {
-            var locker = new FakeSessionLocker();
-            var policy = Policy(locker, new FakeSessionState());
-
-            policy.Handle(LidState.Opened);
-            policy.Handle(LidState.Closed);
-            Assert.Equal(1, locker.LockCount, "locked before suspending");
-
-            // Coming back from sleep, the lid may have moved unobserved.
-            policy.Reset();
-            AutoLockDecision decision = policy.Handle(LidState.Closed);
-
-            Assert.Equal(AutoLockDecision.IgnoredInitialState, decision, "re-establish, do not act");
-            Assert.Equal(1, locker.LockCount, "no extra lock");
-        }
-
         [Test("A locked session that is unlocked again still locks on the next close")]
         private static void UnlockingRestoresNormalBehaviour()
         {
@@ -135,8 +114,8 @@ namespace AFKLocker.Tests
             var policy = Policy(locker, session);
 
             policy.Handle(LidState.Opened);
-            policy.Handle(LidState.Closed);      // ignored, already locked
-            session.IsLocked = false;            // user came back and signed in
+            policy.Handle(LidState.Closed);
+            session.IsLocked = false;
             policy.Handle(LidState.Opened);
             AutoLockDecision decision = policy.Handle(LidState.Closed);
 
@@ -150,13 +129,12 @@ namespace AFKLocker.Tests
             var displays = new FakeDisplayController();
             var policy = Policy(locker, new FakeSessionState());
 
-            // The watcher's rule: dim only when Handle reports it locked.
             Action<LidState> handle = delegate(LidState state)
             {
                 if (policy.Handle(state) == AutoLockDecision.Locked) displays.TurnOff();
             };
 
-            handle(LidState.Opened);   // initial position
+            handle(LidState.Opened);
             Assert.Equal(0, displays.TurnOffCount, "nothing on the starting position");
 
             handle(LidState.Closed);
@@ -181,7 +159,7 @@ namespace AFKLocker.Tests
             };
 
             handle(LidState.Opened);
-            handle(LidState.Closed);   // session already locked, so no lock happens
+            handle(LidState.Closed);
 
             Assert.Equal(0, displays.TurnOffCount,
                 "an already-locked session is left entirely alone, screens included");
@@ -204,8 +182,6 @@ namespace AFKLocker.Tests
             var provider = new FakeLidEventProvider();
             provider.LidStateChanged += (s, e) => policy.Handle(e.State);
 
-            // A desktop: registration succeeds, but Windows never reports a lid
-            // position, so no event is ever raised.
             Assert.True(provider.Start(), "registration itself succeeds");
             Assert.Equal(0, locker.LockCount, "nothing happens without lid events");
         }
@@ -264,7 +240,7 @@ namespace AFKLocker.Tests
         [Test("No lid outranks the battery note - it stops locking entirely")]
         private static void NoLidTakesPriority()
         {
-            PowerSnapshot snapshot = SnapshotBuilder.ReadyLaptop();   // battery sleeps after 30 min
+            PowerSnapshot snapshot = SnapshotBuilder.ReadyLaptop();
             snapshot[PowerSettings.LidCloseAc] = SettingValue.Absent;
 
             Assert.Equal(AutoLockWarning.NoLidReported,

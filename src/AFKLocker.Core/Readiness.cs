@@ -72,7 +72,7 @@ namespace AFKLocker.Core
                 if (!IsReady)
                     return "Not ready - Windows would still suspend this machine";
                 return Checks.Any(c => c.Status == CheckStatus.Warning)
-                    ? "Ready for AFKLocker - with notes below"
+                    ? "Ready for AFKLocker - with notes above"
                     : "Ready for AFKLocker";
             }
         }
@@ -125,9 +125,7 @@ namespace AFKLocker.Core
 
             if (!value.IsPresent)
             {
-                // Note: readiness keys off the setting, not caps.LidPresent. Some
-                // firmware reports LidPresent = false on machines that plainly do
-                // have a lid, so it is only used to word this message.
+                // Keyed off the lid setting: some firmware reports LidPresent = false on machines that do have a lid.
                 string detail = caps.LidPresent
                     ? "Windows does not expose a lid close action on this machine."
                     : "This machine has no lid close setting - nothing to configure.";
