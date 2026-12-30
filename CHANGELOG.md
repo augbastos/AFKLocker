@@ -3,21 +3,11 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-30
 
-### Added
-
-- **Cover for remote use** (Setup, off by default, needs protected AFK): after an unlock the PC's own
-  screens stay black, without changing the remote picture, until its own mouse or keyboard is used. If a
-  remote tool was used first, that touch locks Windows. It works with any remote tool and needs Windows
-  10 version 2004 or newer for the black cover. Tested with simulated input and hidden windows; not yet
-  with a real remote session.
-
-## [0.8.0] - 2026-12-26
-
-Tested on Windows with injected events and simulated time, and in one real absence of about 20 hours:
-locked, lid closed, on mains power, with a build from before the last fixes. Sleep, battery and a
-monitor that wakes on its own are tested only with injected events.
+Tested on Windows with injected events and simulated time, and in three real absences of 20 to 22
+hours, one of them with a real remote session. Sleep, battery and a monitor that wakes on its own are
+tested only with injected events.
 
 ### Added
 
@@ -30,6 +20,10 @@ monitor that wakes on its own are tested only with injected events.
   again; being idle does not.
 - **A summary of the absence** in the **I'm back** window: how long you were away, whether the screens lit
   up while the PC was locked, whether it slept, and any time on battery or low battery. Nothing is saved.
+- **Cover for remote use** (Setup, off by default, needs protected AFK): after an unlock the PC's own
+  screens stay black, without changing the remote picture, until its own mouse or keyboard is used. If a
+  remote tool was used first, that touch locks Windows. It does not depend on the remote tool, and the
+  black cover needs Windows 10 version 2004 or newer.
 - **AFKSwitch presence** (Setup, off by default): marks you away in AFKSwitch once the lock is
   confirmed, and back when you press **I'm back**, even if you had marked yourself away before locking.
   Marking yourself back in AFKSwitch on the unlocked PC counts as **I'm back**; a change made while it is
